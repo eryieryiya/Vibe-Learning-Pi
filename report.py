@@ -96,7 +96,7 @@ def weekly_report():
         lines.append("没有欠账。可以开一个新体系，或者把某篇从头复述一遍自测。")
 
     md = "\n".join(lines) + "\n"
-    outdir = os.path.join(os.path.expanduser("~/.vibe-pi"), "reports")
+    outdir = os.path.join((os.environ.get("VIBE_PI_HOME") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")), "reports")
     os.makedirs(outdir, exist_ok=True)
     fp = os.path.join(outdir, time.strftime("week-%Y-%m-%d.md", time.localtime(now)))
     try:

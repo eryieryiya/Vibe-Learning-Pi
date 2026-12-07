@@ -80,8 +80,8 @@ UI 左下角一条时间线：`Q1 为什么…` `Q2 那如果…`。点 Q2，只
 ### 2.1 存储：JSON 仍是权威，SQLite 只是索引
 
 ```
-~/.vibe-pi/topics/*.json      ← 权威数据，一个话题一个文件，随时可删可备份
-~/.vibe-pi/index.db           ← 派生索引，删了能重建
+data/topics/*.json      ← 权威数据，一个话题一个文件，随时可删可备份
+data/index.db           ← 派生索引，删了能重建
 ```
 
 **中文检索不用 FTS5 的分词**。SQLite 的 unicode61 对中文按整段处理，查「散射」命中率很差。
@@ -161,7 +161,7 @@ UI 左下角一条时间线：`Q1 为什么…` `Q2 那如果…`。点 Q2，只
 **磁盘层（权威）**
 
 ```
-~/.vibe-pi/notes/
+data/notes/
   INDEX.md                     ← 按标签分组的全量索引
   光学-天空为什么是蓝的.md      ← 单篇完整笔记
   计算机-四次挥手为什么是四次.md
@@ -285,13 +285,13 @@ detail 原文
 
 ```json
 {"ok": true, "uptime": 3600, "version": "2.0", "topics": 15,
- "model": "opencode-go/deepseek-v4.1-flash", "dataDir": "C:\\Users\\...\\.vibe-pi"}
+ "model": "opencode-go/deepseek-v4.1-flash", "dataDir": "data"}
 ```
 
 **数据层加固**
 
 - 写入改原子：写 `.tmp` → `os.replace()`，断电不会写出半个 JSON
-- `load_topic` 包 try/except：坏文件挪到 `~/.vibe-pi/corrupt/` 并记日志，列表跳过它而不是整体 500
+- `load_topic` 包 try/except：坏文件挪到 `data/corrupt/` 并记日志，列表跳过它而不是整体 500
 - 启动时扫描一遍，报告发现几个坏文件
 
 **自启（两个脚本，用户选一个）**
@@ -371,7 +371,7 @@ detail 原文
 | 事项 | 决定 | 落地方式 |
 |---|---|---|
 | 追问与旧内容冲突 | **改旧正文 + 弹修订日志；每天用独立子代理复检** | 改写走 patch 的 `updateSteps`，每条写入 `edits`；daemon 每日 03:00 复检，错过启动补跑 |
-| 笔记权威 | **磁盘 Markdown 权威**，应用内只是视图 | `~/.vibe-pi/notes/*.md` 为准；手改段落标 `editedBy: user` |
+| 笔记权威 | **磁盘 Markdown 权威**，应用内只是视图 | `data/notes/*.md` 为准；手改段落标 `editedBy: user` |
 | 检索深度 | **全文 + 概念跳转** | 自建 bigram 倒排；`/api/term/<术语>` 做跨篇跳转；不做跨话题概念图 |
 | 前端库 | **允许**，全部本地 | vendor marked / KaTeX / DOMPurify，约 400 KB，不走 CDN |
 | 自启 | **登录快捷方式 + pythonw** | `启动 Vibe-Pi.vbs` 放 Startup，daemon 无黑窗常驻 |

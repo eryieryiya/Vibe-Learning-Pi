@@ -51,7 +51,7 @@ def collect():
 
 
 def build_cards(terms, dry=False):
-    outdir = os.path.join(os.path.expanduser("~/.vibe-pi"), "notes", "concepts")
+    outdir = os.path.join((os.environ.get("VIBE_PI_HOME") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")), "notes", "concepts")
     os.makedirs(outdir, exist_ok=True)
     made, conflicts = 0, 0
     lines = []
@@ -118,7 +118,7 @@ def build_cards(terms, dry=False):
                 except Exception as ex:
                     sys.stderr.write("[organize-doubt] %s\n" % ex)
 
-    idx = os.path.join(os.path.expanduser("~/.vibe-pi"), "notes", "CONCEPTS.md")
+    idx = os.path.join((os.environ.get("VIBE_PI_HOME") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")), "notes", "CONCEPTS.md")
     if not dry and lines:
         with open(idx, "w", encoding="utf-8") as f:
             f.write("# 概念索引\n\n更新：%s\n\n%s\n" % (time.strftime("%Y-%m-%d %H:%M"), "\n".join(lines)))

@@ -29,7 +29,7 @@ python server.py          # 默认 http://127.0.0.1:8770
 | `QUALITY_MODE` | `review` | `off` 关掉核查 |
 | `PI_CONCURRENCY` | `2` | 同时最多几个 pi 进程 |
 | `PORT` | `8770` | 端口 |
-| `VIBE_PI_HOME` | `~/.vibe-pi` | 数据目录 |
+| `VIBE_PI_HOME` | `<项目>/data` | 数据目录（默认随代码） |
 
 ```bash
 set PI_MODEL=opencode-go/glm-5.3 && start.bat
@@ -99,7 +99,7 @@ set PI_MODEL=opencode-go/glm-5.3 && start.bat
 
 ## 设置（策略由用户决定）
 
-`~/.vibe-pi/settings.json`，或在界面点「设置」改，**改完立即生效，不用重启**：
+`data/settings.json`，或在界面点「设置」改，**改完立即生效，不用重启**：
 
 - **复盘节奏**：三种表现各自的首次间隔、2 分的每次倍数、难度系数的初始值/下限/扣减、间隔上限
 - **评分**：开关、超时、模型
@@ -148,7 +148,7 @@ set PI_MODEL=opencode-go/glm-5.3 && start.bat
 
 ### 笔记文件树
 
-`~/.vibe-pi/notes/` 里是标准 Markdown，Obsidian / VS Code 直接打开：
+`data/notes/` 里是标准 Markdown，Obsidian / VS Code 直接打开：
 
 ```
 frontmatter（标签·质检·下次复习）
@@ -242,7 +242,7 @@ js/app.js         85.4 KB  主程序（待继续拆）
 
 ## 备份与恢复
 
-看板 →「备份」。每次打包 **话题 + 体系 + 笔记 + 设置** 成一个 zip，存在 `~/.vibe-pi/backups/`。
+看板 →「备份」。每次打包 **话题 + 体系 + 笔记 + 设置** 成一个 zip，存在 `data/backups/`。
 
 - 「立即备份」生成一份，列表显示时间、大小、内容数量
 - 「恢复」用选中的备份覆盖同名文件；**不会删除备份里没有的内容**，所以不会误伤新写的东西
@@ -294,7 +294,7 @@ js/app.js         85.4 KB  主程序（待继续拆）
 
 看板里点「生成本周周报」，或在每周一 08:00 由守护进程自动生成。内容：这周新学几篇、答题几次、
 到期没复习的、未决疑点（超 14 天会标出来）、该回头补的，最后一句该干什么。
-文件落在 `~/.vibe-pi/reports/week-YYYY-MM-DD.md`。
+文件落在 `data/reports/week-YYYY-MM-DD.md`。
 
 ## 疑点与整理：两个新闭环
 
@@ -307,7 +307,7 @@ js/app.js         85.4 KB  主程序（待继续拆）
 入口：讲解区「疑点」按钮（带未决计数）、首页「未决疑点」卡片、看板统计。
 
 **整理**是定时把散点收敛成结构：每周日 04:00 扫描全部话题，把同一术语汇成概念卡
-（`~/.vibe-pi/notes/concepts/*.md`），并检测「同一术语在不同篇里说法不一致」——
+（`data/notes/concepts/*.md`），并检测「同一术语在不同篇里说法不一致」——
 发现冲突自动建疑点。也可以手动跑 `python organize.py`。
 
 ## 文风：按「活人感写作」规则约束正文
@@ -369,7 +369,7 @@ js/app.js         85.4 KB  主程序（待继续拆）
 
 ## 数据
 
-`~/.vibe-pi/topics/<时间戳>_<四位>.json`，一问一文件，含原始问题与完整 spec。删文件即删记录。
+`data/topics/<时间戳>_<四位>.json`，一问一文件，含原始问题与完整 spec。删文件即删记录。
 
 ## 已知限制
 

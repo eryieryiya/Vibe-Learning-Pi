@@ -15,7 +15,9 @@ if _sys.stderr is None:  # pythonw 无控制台，所有日志写入会炸
     _sys.stderr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stderr.log'), 'a', encoding='utf-8')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.environ.get("VIBE_PI_HOME") or os.path.join(os.path.expanduser("~"), ".vibe-pi")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+# 数据默认放在项目内的 data/（与代码同盘），可用 VIBE_PI_HOME 覆盖
+ROOT = os.environ.get("VIBE_PI_HOME") or os.path.join(BASE_DIR, "data")
 TOPICS = os.path.join(ROOT, "topics")
 os.makedirs(TOPICS, exist_ok=True)
 

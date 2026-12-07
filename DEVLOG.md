@@ -11,7 +11,7 @@
 | 项 | 位置 |
 |---|---|
 | 代码目录 | 本仓库根目录（`vibe-pi/`） |
-| 数据目录 | `~/.vibe-pi`（随用户目录，独立于代码） |
+| 数据目录 | `data/`（与代码同盘，随项目；`VIBE_PI_HOME` 可覆盖） |
 | 服务地址 | `http://127.0.0.1:8770`（只监听回环，不外露） |
 | 启动入口 | `启动 Vibe-Pi.vbs` → `daemon.py` → 常驻 `server.py` |
 | 开机自启 | `启用开机自启.bat`（登录快捷方式 + pythonw） |
@@ -69,10 +69,10 @@
 
 | 对象 | 载体 | 说明 |
 |---|---|---|
-| 话题 topic | `~/.vibe-pi/topics/<id>.json` | 一次提问的全部产物，最大的对象 |
+| 话题 topic | `data/topics/<id>.json` | 一次提问的全部产物，最大的对象 |
 | 步骤 step | topic 内 `spec.steps[]` | 讲解的每一页：`caption / focus / detail / points` |
 | 节点 node | topic 内 `spec.nodes[]` | 结构图的元件：`id / label / plain / x / y` |
-| 课程 course | `~/.vibe-pi/courses/<id>.json` | 概念 DAG：8–16 个概念、依赖边、rank 分层 |
+| 课程 course | `data/courses/<id>.json` | 概念 DAG：8–16 个概念、依赖边、rank 分层 |
 | 疑点 doubt | topic 内 `doubts[]` | 一等对象，有自己的状态机 |
 | 复习项 review | topic 内 `reviews[]` | 每次答题一条，带评分与排期结果 |
 
@@ -185,7 +185,7 @@ open → investigating → resolved / accepted / dropped
 ### 4.10 数据与恢复
 
 ```
-~/.vibe-pi/
+data/
 ├── topics/     话题（权威数据）
 ├── courses/    课程 DAG
 ├── notes/      沉淀的 Markdown + concepts/ 概念卡 + INDEX.md / CONCEPTS.md
