@@ -1,0 +1,18 @@
+# 运行时产物
+__pycache__/
+*.pyc
+*.log
+
+# 外部审计的中间产物（不属于本项目）
+_geo/
+
+# 编辑备份与临时文件
+*.bak
+*.testbak
+*.tmp
+
+# 截图（体积大，按需另存）
+preview-*.png
+v4-*.png
+ui-*.png
+geo-*.png
