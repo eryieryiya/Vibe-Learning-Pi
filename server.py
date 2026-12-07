@@ -21,7 +21,7 @@ ROOT = os.environ.get("VIBE_PI_HOME") or os.path.join(BASE_DIR, "data")
 TOPICS = os.path.join(ROOT, "topics")
 os.makedirs(TOPICS, exist_ok=True)
 
-VERSION = "2.0"
+VERSION = "0.2"
 START_TIME = time.time()
 CORRUPT_DIR = os.path.join(ROOT, "corrupt")
 LOG_DIR = os.path.join(ROOT, "logs")

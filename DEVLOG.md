@@ -2,7 +2,7 @@
 
 最后更新：2026-12-07 11:05（UTC+8）
 维护者：Hermes
-版本：2.0
+版本：0.2
 
 ---
 
@@ -25,7 +25,7 @@
 ## 2. 当前状态（2026-12-07）
 
 ```
-/healthz  ok · version 2.0 · pid 183812 · host 127.0.0.1:8770
+/healthz  ok · version 0.2 · pid 183116 · host 127.0.0.1:8770
 数据      topics 0 · courses 0 · notes 0 · trash 0 · reviews 0
 自检      python selfcheck.py → 140 passed, 0 failed
 设置      默认（首次间隔 1/3/7 天，ease 2.5，上限 60 天）

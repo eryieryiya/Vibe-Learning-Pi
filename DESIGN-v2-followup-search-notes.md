@@ -284,7 +284,7 @@ detail 原文
 **`GET /healthz`**
 
 ```json
-{"ok": true, "uptime": 3600, "version": "2.0", "topics": 15,
+{"ok": true, "uptime": 3600, "version": "0.2", "topics": 15,
  "model": "opencode-go/deepseek-v4.1-flash", "dataDir": "data"}
 ```
 
