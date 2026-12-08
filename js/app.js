@@ -1048,29 +1048,49 @@ setTimeout(bindExplainScroll, 1500);
 
 let turnFocus = null;
 
-// 显式意图：只有带冒号的前缀才算声明。「重新画一张图，字号调大」仍是追问。
-const INTENT_NEW = /^(?:重新画|重画|新话题|换个话题|另起一篇|换一篇)\s*[：:]\s*/;
-const INTENT_FOLLOW = /^(?:追问|接着问|顺着问|继续说)\s*[：:]\s*/;
-
-function splitIntent(text){
-  if(INTENT_NEW.test(text)) return {q: text.replace(INTENT_NEW, "").trim(), mode: "new"};
-  if(INTENT_FOLLOW.test(text)) return {q: text.replace(INTENT_FOLLOW, "").trim(), mode: "follow"};
-  return {q: text, mode: ""};
+// ---- 两个窗口：左栏「画新的」永远开新篇；右栏「追问」只对当前这篇 ----
+function fuMsg(kind, text, actions, md){
+  const log = $("#fuLog"); if(!log) return null;
+  const el = document.createElement("div");
+  el.className = "fu-msg " + kind;
+  if(md && text) el.innerHTML = '<div class="md">' + renderDetailMd(text) + '</div>';
+  else el.textContent = text || "";
+  if(actions && actions.length){
+    const box = document.createElement("div"); box.className = "acts";
+    actions.forEach(a => {
+      const b = document.createElement("button");
+      b.className = "btn" + (a.primary ? " primary" : "");
+      b.textContent = a.label;
+      b.onclick = () => { box.remove(); a.fn(); };
+      box.appendChild(b);
+    });
+    el.appendChild(box);
+  }
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
 }
 
-// 「重新画」按钮只在已经有一篇的时候出现：它是退出当前话题的出口
-function syncDrawButtons(){
-  const nb = $("#newdraw");
-  if(!nb) return;
-  nb.style.display = cur ? "" : "none";
-  nb.disabled = !cur || busy;
+function clearFu(){ const log = $("#fuLog"); if(log) log.innerHTML = ""; }
+
+// 追问窗只在有当前话题时可用：没有就明确说「先画一篇」
+function syncPanels(){
+  const fq = $("#fq"), fgo = $("#fgo"), hint = $("#fuHint");
+  const on = !!cur;
+  if(fq){
+    fq.disabled = !on || busy;
+    fq.placeholder = on ? "接着问：那如果……" : "先画一篇，再在这里追问";
+  }
+  if(fgo) fgo.disabled = !on || busy;
+  if(hint) hint.textContent = on ? "Enter 发送 · Shift+Enter 换行" : "还没有话题";
 }
 
 async function followUp(q, mode){
-  busy = true;
-  const btn = $("#go");
-  btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 追问中…';
-  $("#warn").textContent = "把这一问接到图上，通常 10–25 秒。";
+  if(!cur){ $("#warn").textContent = "先画一篇，再追问。"; return; }
+  busy = true; syncPanels();
+  const btn = $("#fgo");
+  if(btn){ btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 追问中…'; }
+  fuMsg("q", q);
   try{
     const body = {question: q, topicId: cur.id};
     if(mode) body.mode = mode;
@@ -1079,43 +1099,33 @@ async function followUp(q, mode){
     const d = await r.json();
     if(d.kind === "patch"){
       cur.spec = d.spec; cur.turns = d.turns || []; cur.quality = d.quality || cur.quality;
-      $("#q").value = "";
       const firstNew = (d.info && d.info.addedSteps && d.info.addedSteps.length) ? d.info.addedSteps[0] : null;
       step = firstNew != null ? firstNew : Math.max(0, (cur.spec.steps || []).length - 1);
       allMode = false; turnFocus = d.turnId;
       render(); renderTurns(); applyQuality(cur.id, cur.quality);
-      $("#warn").textContent = (d.note || "已在图上补充") +
-        (d.info && d.info.warnings && d.info.warnings.length ? "｜" + d.info.warnings.join("；") : "");
+      fuMsg("a", (d.note || "已在图上补充") +
+        (d.info && d.info.warnings && d.info.warnings.length ? "｜" + d.info.warnings.join("；") : ""));
       loadList();
     }else if(d.kind === "chat"){
-      $("#q").value = "";
-      openModal("追问的回答", '<div class="md">' + renderDetailMd(d.answer || "") + '</div>', "");
+      fuMsg("a", d.answer || "", null, true);
       renderTurns();
-      $("#warn").textContent = "这一次没有动图，只做了文字回答。";
     }else if(d.kind === "out_of_scope" || d.kind === "too_big"){
-      const label = d.kind === "out_of_scope" ? "超出这张图的范围" : "改动太大";
-      openModal(label,
-        '<div class="ref">' + esc(d.message || "") + '</div>'
-        + '<div class="placeholder-note" style="margin-top:10px">两个选择：当成新话题另画一篇（不碰这篇），' +
-          '还是留在这篇里只做文字回答。</div>',
-        '<button class="btn primary" id="newTopic">重新画一篇</button>'
-        + '<button class="btn" id="stayHere">留在这篇追问</button>');
-      $("#newTopic").onclick = () => {
-        $("#modal").classList.remove("on");
-        $("#q").value = q; ask("new");
-      };
-      $("#stayHere").onclick = () => {
-        $("#modal").classList.remove("on");
-        $("#q").value = q; ask("follow");
-      };
+      const head = d.kind === "out_of_scope" ? "这一问超出当前这张图：" : "这一问要动的地方太多：";
+      fuMsg("sys", head + (d.message || ""), [
+        {label: "去左边画新的", primary: true, fn: () => {
+          $("#q").value = q; $("#q").focus();
+        }},
+        {label: "就要文字回答", fn: () => followUp(q, "follow")}
+      ]);
     }else{
-      $("#warn").textContent = d.message || "追问失败，再试一次";
+      fuMsg("sys", d.message || "追问失败，再试一次");
     }
   }catch(e){
-    $("#warn").textContent = "连不上本地服务。";
+    fuMsg("sys", "连不上本地服务。");
   }finally{
-    busy = false; btn.disabled = false;
-    btn.textContent = cur ? "继续追问" : "画给我看";
+    busy = false;
+    if(btn){ btn.disabled = false; btn.textContent = "追问"; }
+    syncPanels();
   }
 }
 
@@ -1685,7 +1695,8 @@ $("#courseBack").onclick = () => {
   $("#excap").textContent = "讲解";
   $("#exbody").innerHTML = '<span class="placeholder-note">选一个话题，这里会显示每一页的详细讲解。</span>';
   $("#expoints").innerHTML = ""; $("#dots").innerHTML = ""; $("#turns").innerHTML = "";
-  syncDrawButtons();
+  clearFu();
+  syncPanels();
   renderLoop(); renderHome(); loadList();
 };
 
@@ -1989,47 +2000,45 @@ async function open(id){
   renderLoop();
   refreshDoubtBadge();
   renderSysline();
-  $("#go").textContent = "继续追问";
-  $("#q").placeholder = "接着问：那如果……";
-  syncDrawButtons();
+  clearFu();
+  syncPanels();
 }
 
-async function ask(forceMode){
-  const raw = $("#q").value.trim();
-  if(!raw || busy) return;
-  const parsed = splitIntent(raw);
-  const q = parsed.q;
-  const mode = forceMode || parsed.mode;
-  if(!q){ $("#warn").textContent = "触发词后面还要写清楚要画什么。"; return; }
-  // 有当前话题、又不是「重新画」→ 走追问
-  if(cur && mode !== "new"){ return followUp(q, mode); }
-  busy = true; const btn = $("#go");
+async function ask(){
+  const q = $("#q").value.trim();
+  if(!q || busy) return;
+  busy = true; syncPanels();
+  const btn = $("#go");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 画图中…';
-  $("#warn").textContent = cur ? "重新画一篇：当前这篇不动，另开一条。" : "第一次提问模型要现想现画，通常 20-60 秒。";
+  $("#warn").textContent = "要现想现画，通常 20-60 秒。";
   try{
-    const body = {question: q};
-    if(mode) body.mode = mode;
     const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify(body)});
+      body: JSON.stringify({question: q, mode: "new"})});
     const d = await r.json();
     if(d.error){ $("#warn").textContent = d.message || "失败了，再试一次"; return; }
     $("#warn").textContent = (d.warnings && d.warnings.length)
-      ? "已自动修正：" + d.warnings.join("；") : `用时 ${d.elapsed}s`;
+      ? "已自动修正：" + d.warnings.join("；") : `用时 ${d.elapsed}s · 已开新的一篇`;
     cur = d; step = 0; allMode = false; turnFocus = null;
     cur.turns = d.turns || [];
     $("#title").textContent = d.spec.title; $("#summary").textContent = d.spec.summary;
-    $("#q").value = ""; render(); renderTurns(); loadList();
+    $("#q").value = ""; clearFu();
+    render(); renderTurns(); loadList();
     applyQuality(d.id, d.quality);
-    $("#go").textContent = "继续追问";
-    $("#q").placeholder = "接着问：那如果……";
   } catch(e){
     $("#warn").textContent = "连不上本地服务，确认 server.py 还在跑。";
-  } finally { busy = false; btn.disabled = false;
-    btn.textContent = cur ? "继续追问" : "画给我看"; syncDrawButtons(); }
+  } finally { busy = false; btn.disabled = false; btn.textContent = "画给我看"; syncPanels(); }
 }
 
 $("#go").onclick = () => ask();
-$("#newdraw").onclick = () => ask("new");
+$("#fgo").onclick = () => {
+  const v = $("#fq").value.trim();
+  if(!v || busy) return;
+  $("#fq").value = "";
+  followUp(v);
+};
+$("#fq").addEventListener("keydown", e => {
+  if(e.key === "Enter" && !e.shiftKey){ e.preventDefault(); $("#fgo").click(); }
+});
 $("#q").addEventListener("keydown", e=>{ if(e.key==="Enter" && (e.metaKey||e.ctrlKey)) ask(); });
 $("#prev").onclick = ()=>{ if(!cur) return; allMode=false; step = Math.max(0, step-1); render(); };
 $("#next").onclick = ()=>{ if(!cur) return; allMode=false; step = Math.min(cur.spec.steps.length-1, step+1); render(); };
@@ -2094,4 +2103,5 @@ addEventListener("keydown", e=>{
 loadList();
 renderLoop();
 renderHome();
+syncPanels();
 try{ if(!localStorage.getItem("vibe-tour-done")) setTimeout(tourStart, 900); }catch(e){}

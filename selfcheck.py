@@ -200,6 +200,9 @@ def t_frontend_syntax():
     check("导出函数已定义", "svgToPng" in alljs and "exportLongPng" in alljs)
     check("导出按钮已接线", 'id="png"' in src and 'id="svg"' in src)
     check("讲解面板与自测入口存在", 'id="exbody"' in src and 'id="quizBtn"' in src)
+    check("两个窗口各自独立：画新的(#q) / 追问(#fq)", 'id="q"' in src and 'id="fq"' in src and 'id="fgo"' in src)
+    check("一框两用的旧按钮已移除", 'id="newdraw"' not in src)
+    check("追问窗接线到 followUp", "followUp(" in alljs and "#fq" in alljs)
     check("core 导出基础件", 'export function esc' in open(os.path.join(jdir, "core.js"), encoding="utf-8").read())
 
 
