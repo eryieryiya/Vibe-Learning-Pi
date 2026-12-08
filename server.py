@@ -3088,6 +3088,14 @@ class H(BaseHTTPRequestHandler):
                 return self._out(404, {"error": "not found"})
             return self._out(200, open(fp, "rb").read(),
                              ctype="text/javascript; charset=utf-8")
+        if path.startswith("/css/"):
+            fp = os.path.normpath(os.path.join(HERE, path.lstrip("/")))
+            base = os.path.join(HERE, "css")
+            if not fp.startswith(base) or not os.path.isfile(fp):
+                self._drain()
+                return self._out(404, {"error": "not found"})
+            return self._out(200, open(fp, "rb").read(),
+                             ctype="text/css; charset=utf-8")
         if path.startswith("/vendor/"):
             fp = os.path.normpath(os.path.join(HERE, path.lstrip("/")))
             base = os.path.join(HERE, "vendor")

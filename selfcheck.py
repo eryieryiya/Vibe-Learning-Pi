@@ -476,11 +476,13 @@ def t_robustness():
     check("整理能生成概念卡", made == 1, made)
     check("能识别定义冲突", conf == 1, conf)
 
-    # HTML 结构（样式块没闭合会让整页变成 CSS 文本，白屏）
+    # HTML 结构（样式改外链后，要确认外链存在且文件非空，否则整页裸奔）
     html = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html"), encoding="utf-8").read()
-    check("style 标签闭合", html.count("<style>") == 1 and html.count("</style>") == 1,
-          (html.count("<style>"), html.count("</style>")))
-    check("style 在 head 内闭合", html.index("</style>") < html.index("</head>"))
+    check("样式外链存在", 'href="/css/app.css"' in html)
+    css_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "css", "app.css")
+    check("样式文件存在且非空", os.path.isfile(css_path) and os.path.getsize(css_path) > 20000,
+          os.path.getsize(css_path) if os.path.isfile(css_path) else "缺失")
+    check("页面不再内联样式", "<style>" not in html)
     check("body 结构完整", html.count("<body>") == 1 and html.count("</body>") == 1)
     check("有内联 favicon", 'rel="icon"' in html)
 
