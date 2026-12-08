@@ -423,16 +423,69 @@ export async function open(id){
   syncPanels();
 }
 
-export async function ask(){
-  const q = $("#q").value.trim();
+const AUD_KEY = "vibe-audience";
+
+function audDefault(){
+  try{
+    const a = JSON.parse(localStorage.getItem(AUD_KEY) || "{}");
+    return {level: a.level || "heard", goal: a.goal || "intuition", depth: a.depth || "normal"};
+  }catch(e){ return {level:"heard", goal:"intuition", depth:"normal"}; }
+}
+
+const AUD_ROWS = {
+  level: [["new","没接触过"],["heard","听过名词"],["rusty","学过忘了"],["solid","比较熟"]],
+  goal:  [["intuition","听懂就行"],["explain","能讲给别人"],["exam","应试面试"]],
+  depth: [["short","3 页"],["normal","4 页"],["deep","6 页"]],
+};
+
+// 生成前先问三件事：基础、目的、篇幅。选完才发请求。
+export function openAudience(q){
+  const cur = audDefault();
+  const row = (key) => '<div class="audrow" data-k="' + key + '">'
+    + AUD_ROWS[key].map(([v,t]) =>
+        '<button class="audchip' + (cur[key] === v ? ' on' : '') + '" data-v="' + v + '">' + t + '</button>'
+      ).join("") + '</div>';
+  openModal("先确认三件事",
+    '<div class="ref" style="margin-bottom:12px">这三个选择决定讲解的深浅和用词。选错了可以重画，不用重问。</div>'
+    + '<div class="audlabel">你的基础</div>' + row("level")
+    + '<div class="audlabel">读完想做到</div>' + row("goal")
+    + '<div class="audlabel">篇幅</div>' + row("depth")
+    + '<div class="placeholder-note" style="margin-top:12px">问题：' + esc(q) + '</div>', "");
+  const foot = $("#modalFoot"); foot.innerHTML = "";
+  const go = document.createElement("button");
+  go.className = "btn primary"; go.textContent = "开始画";
+  go.onclick = () => {
+    const pick = {level:"heard", goal:"intuition", depth:"normal"};
+    document.querySelectorAll("#modal .audrow").forEach(r => {
+      const on = r.querySelector(".audchip.on");
+      if(on) pick[r.dataset.k] = on.dataset.v;
+    });
+    try{ localStorage.setItem(AUD_KEY, JSON.stringify(pick)); }catch(e){}
+    closeModal();
+    ask({question: q, audience: pick});
+  };
+  const skip = document.createElement("button");
+  skip.className = "btn"; skip.textContent = "直接画";
+  skip.onclick = () => { closeModal(); ask({question: q, skip: true}); };
+  foot.appendChild(skip); foot.appendChild(go);
+  document.querySelectorAll("#modal .audchip").forEach(c => c.onclick = () => {
+    c.parentNode.querySelectorAll(".audchip").forEach(x => x.classList.remove("on"));
+    c.classList.add("on");
+  });
+}
+
+export async function ask(opts){
+  const q = String(((opts && opts.question) || ($("#q") && $("#q").value) || "")).trim();
   if(!q || S.busy) return;
+  if(!(opts && (opts.audience || opts.skip))){ openAudience(q); return; }
+  const aud = (opts && opts.audience) || null;
   S.busy = true; syncPanels();
   const btn = $("#go");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 画图中…';
   $("#warn").textContent = "要现想现画，通常 20-60 秒。";
   try{
     const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({question: q, mode: "new"})});
+      body: JSON.stringify({question: q, mode: "new", audience: aud})});
     const d = await r.json();
     if(d.error){ $("#warn").textContent = d.message || "失败了，再试一次"; return; }
     $("#warn").textContent = (d.warnings && d.warnings.length)

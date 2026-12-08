@@ -718,8 +718,22 @@ def t_style_pages():
     check("干净页没被动", spec2["steps"][1]["detail"].startswith("这一页是干净的"), spec2["steps"][1])
 
 
+def t_audience():
+    check("无 audience 时原样返回", S.compose_audience("Q", None) == "Q" and S.compose_audience("Q", {}) == "Q")
+    q = S.compose_audience("什么是熵", {"level": "new", "goal": "intuition", "depth": "short"})
+    check("带上读者基础", "完全没接触过" in q, q[-120:])
+    check("带上目的", "听懂就行" in q, q[-120:])
+    check("篇幅落到页数", "3 页" in q and "长度必须是 3" in q, q[-120:])
+    q2 = S.compose_audience("Q", {"depth": "deep"})
+    check("deep 对应 6 页", "6 页" in q2 and "长度必须是 6" in q2, q2)
+    q3 = S.compose_audience("Q", {"level": "bogus", "goal": "bogus", "depth": "bogus"})
+    check("非法取值不改写提问", q3 == "Q", q3)
+    q4 = S.compose_audience("Q", {"level": "solid"})
+    check("只给一项时不塞其他说明", "比较熟" in q4 and "篇幅" not in q4, q4)
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_audience):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)

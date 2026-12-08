@@ -46,6 +46,49 @@ CFG = {
 }
 RUBRIC = "v1"   # 评分与核查的尺子版本，写进每条记录
 
+# 生成前先问清读者：基础、目的、篇幅。缺省按「有点基础 / 能听懂 / 4 页」。
+AUD_LEVEL = {
+    "new":    "完全没接触过这个主题，连相关名词都没听过",
+    "heard":  "听过一些名词，但说不清它们之间的关系",
+    "rusty":  "学过或读过，但细节忘了大半",
+    "solid":  "比较熟，想确认细节和边界",
+}
+AUD_GOAL = {
+    "intuition": "听懂就行，能用大白话复述这个机制",
+    "explain":   "要能讲给别人听，需要类比和反例",
+    "exam":      "要应付考试或面试，需要边界条件与常见误区",
+}
+AUD_DEPTH = {"short": 3, "normal": 4, "deep": 6}
+
+
+def compose_audience(question, aud):
+    """把回答对象的要求拼进提问。aud 为空时原样返回，行为与旧版一致。"""
+    if not isinstance(aud, dict):
+        return question
+    level = str(aud.get("level") or "").strip()
+    goal = str(aud.get("goal") or "").strip()
+    depth = str(aud.get("depth") or "").strip()
+    if level not in AUD_LEVEL and goal not in AUD_GOAL and depth not in AUD_DEPTH:
+        return question
+    lines = ["", "【这次写给谁】"]
+    if level in AUD_LEVEL:
+        lines.append("- 读者基础：" + AUD_LEVEL[level])
+    if goal in AUD_GOAL:
+        lines.append("- 读完要能做到：" + AUD_GOAL[goal])
+    if depth in AUD_DEPTH:
+        lines.append("- 篇幅：%d 页，steps 数组长度必须是 %d。" % (AUD_DEPTH[depth], AUD_DEPTH[depth]))
+    lines += [
+        "",
+        "写法（按读者基础调整，比修辞重要）：",
+        "- 第一页用一个具体场景或日常经验开场，不要一上来抛术语。",
+        "- 每出现一个新术语，先用一句大白话说它是什么，再给正式名字；不要用另一个未解释的术语去解释它。",
+        "- 读者基础是「没接触过」或「听过名词」时，每页只推进一个概念，宁可少讲也不叠加。",
+        "- 需要「能讲给别人」时，每页给一个可复述的类比或反例；需要「应付考试」时，补边界条件与常见误区。",
+        "- 自测题问机制，不要问名词解释；答案要能被读者用自己的话复述。",
+    ]
+    return question + "\n".join(lines)
+
+
 # 文风规则：改编自 KKKKhazix/human-writing（MIT），按「讲解文」调整。
 # 原版面向知乎/论坛长帖，这里只保留与「去 AI 腔」直接相关的硬约束。
 STYLE_RULES = """
@@ -3355,9 +3398,11 @@ class H(BaseHTTPRequestHandler):
                                    "turns": rec.get("turns") or [],
                                    "quality": rec.get("quality"),
                                    "elapsed": round(time.time() - t0, 1)})
+        aud = b.get("audience") if isinstance(b.get("audience"), dict) else {}
+        q_for_model = compose_audience(q, aud)
         try:
             with _PI_GATE:
-                spec, warns, attempts = ask_model(q)
+                spec, warns, attempts = ask_model(q_for_model)
         except subprocess.TimeoutExpired:
             sys.stderr.write("[pi-timeout] %s\n" % q[:60])
             return self._out(200, {"error": "timeout", "message": "模型超时了，换个小一点的问题试试"})
@@ -3366,6 +3411,13 @@ class H(BaseHTTPRequestHandler):
             return self._out(200, {"error": "upstream_unavailable",
                                    "message": "模型两次都没给出可用的 JSON"})
         tid = save_topic(spec, q)
+        if aud:
+            try:
+                rec0 = load_topic(tid) or {}
+                rec0["audience"] = {k: aud[k] for k in ("level", "goal", "depth") if aud.get(k)}
+                write_rec(rec0)
+            except Exception as e:
+                sys.stderr.write("[audience-save-fail] %s\n" % err_brief(e))
         for u in (spec.get("unsure") or [])[:3]:
             try:
                 add_doubt(tid, (u.get("text") or "") if isinstance(u, dict) else str(u),
