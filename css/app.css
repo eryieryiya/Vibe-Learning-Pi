@@ -790,3 +790,13 @@ aside::-webkit-scrollbar-track,#items::-webkit-scrollbar-track,.explain::-webkit
 .clinput{width:100%;height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;
   padding:0 12px;font:inherit;font-size:13.5px;color:var(--ink)}
 .clinput:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+
+/* ---------- 知识地图 ---------- */
+.mapwrap{margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 6px}
+.mapwrap svg{display:block}
+.nextbar{max-width:820px;margin-top:18px;display:flex;align-items:center;gap:12px;
+  background:var(--card);border:1px solid var(--line);border-left:3px solid var(--accent);
+  border-radius:12px;padding:11px 15px;font-size:13px}
+.nextbar .nk{color:var(--accent);font-weight:600;white-space:nowrap}
+.nextbar .nt{color:var(--muted);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nextbar .btn{height:30px;padding:0 14px;font-size:12.5px}

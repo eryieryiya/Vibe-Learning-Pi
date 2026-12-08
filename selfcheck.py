@@ -746,8 +746,32 @@ def t_clarify():
     check("缺问题返回 400", S.handle_clarify({})[0] == 400)
 
 
+def t_concepts():
+    spec = _mk_spec(detail="水在零度结冰，体积变大，所以冰浮在水面上。")
+    tid = S.save_topic(spec, "为什么冰会浮")
+    cid = S.create_concept_from_topic(tid, spec, "为什么冰会浮")
+    c = S.load_concept(cid)
+    check("建卡成功", bool(c) and c.get("topicId") == tid, c and c.get("id"))
+    check("卡片带名称与一句话", c and c.get("name") and c.get("oneLine") is not None, c and c.get("name"))
+    check("状态有页数", c and c["status"]["total"] == len(spec["steps"]), c and c["status"])
+    cid2 = S.create_concept_from_topic(tid, spec, "为什么冰会浮")
+    check("同一话题不重复建卡", cid2 == cid and len([x for x in S.list_concepts() if x["topicId"] == tid]) == 1)
+    check("列表能读到", any(x["id"] == cid for x in S.list_concepts()))
+
+    tid2 = S.save_topic(spec, "什么是浮力")
+    cid2 = S.create_concept_from_topic(tid2, spec, "什么是浮力")
+    code, out = S.handle_concept_link({"from": cid, "to": cid2, "type": "prereq"})
+    check("能建概念边", code == 200 and out["concept"]["links"][0]["type"] == "prereq", out.get("concept", {}).get("links"))
+    code2, _ = S.handle_concept_link({"from": cid, "to": cid2, "type": "related"})
+    c = S.load_concept(cid)
+    check("同一对概念只留一条边", code2 == 200 and len(c["links"]) == 1 and c["links"][0]["type"] == "related", c["links"])
+    check("禁止自连", S.handle_concept_link({"from": cid, "to": cid})[0] == 400)
+    code3, out3 = S.handle_concept_unlink({"from": cid, "to": cid2})
+    check("能删概念边", code3 == 200 and out3["removed"] == 1 and not S.load_concept(cid)["links"], out3)
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)

@@ -1,7 +1,7 @@
 // views.js · 界面：首页、列表、设置、看板
 import { $, apiGet, apiPost, closeModal, esc, openModal } from "./core.js";
 import { S } from "./state.js";
-import { MASTERY_TXT, TONE, chartBlock, itemHTML, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
+import { MASTERY_TXT, TONE, anchor, chartBlock, itemHTML, layout, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
 import { startQuiz } from "./quiz.js";
 import { ask, clearFu, deleteTopic, editStep, open, showEdits } from "./topic.js";
 
@@ -707,76 +707,123 @@ export async function courseNodeClick(n){
 $("#courseBtn").onclick = showCourses;
 
 // ---------------- 闭环导航 / 首页 / 忙态 ----------------
+// ---------- 知识地图（v4）：一个概念一张卡 ----------
+function conceptTone(c){
+  const st = c.status || {};
+  const now = Date.now() / 1000;
+  if(!st.total) return "none";
+  if(st.nextReviewAt && st.nextReviewAt <= now) return "learning";
+  if(st.tests > 0) return "fresh";
+  return "main";
+}
+
+export async function openConcept(cid){
+  const d = await (await fetch("/api/concept/" + encodeURIComponent(cid))).json();
+  const c = d.concept || {};
+  if(c.topicId){ return open(c.topicId); }
+  openModal("这张卡还没有内容",
+    '<div class="ref">概念：' + esc(c.name || "") + '</div>'
+    + '<div class="placeholder-note" style="margin-top:10px">它的图还没生成。可以把它当成一个待填的坑，也可以先删掉。</div>', "");
+}
+
+export function mapSvg(cs){
+  const ids = new Set(cs.map(c => c.id));
+  const spec = {
+    nodes: cs.map(c => ({id: c.id, label: c.name || "未命名", plain: c.oneLine || ""})),
+    edges: cs.flatMap(c => (c.links || []).filter(l => ids.has(l.to))
+             .map(l => ({from: c.id, to: l.to,
+                         label: l.type === "prereq" ? "前置" : l.type === "part_of" ? "包含" : "相关"}))),
+    steps: []
+  };
+  const {pos, W, H} = layout(spec);
+  const out = [];
+  out.push('<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="max-width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">');
+  out.push('<defs><marker id="mArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b9b2a6"/></marker></defs>');
+  spec.edges.forEach(e => {
+    const a = pos[e.from], b = pos[e.to];
+    if(!a || !b) return;
+    const p1 = anchor(a, b.cx, b.cy), p2 = anchor(b, a.cx, a.cy);
+    out.push('<line x1="' + p1[0].toFixed(1) + '" y1="' + p1[1].toFixed(1) +
+             '" x2="' + p2[0].toFixed(1) + '" y2="' + p2[1].toFixed(1) +
+             '" stroke="#d8d2c6" stroke-width="1.4" marker-end="url(#mArrow)"/>');
+  });
+  cs.forEach(c => {
+    const p = pos[c.id]; if(!p) return;
+    const tone = TONE[conceptTone(c)] || TONE.none;
+    const x = p.cx - p.w / 2, y = p.cy - p.h / 2;
+    out.push('<g data-concept="' + esc(c.id) + '" style="cursor:pointer">');
+    out.push('<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + p.w + '" height="' + p.h +
+             '" rx="10" fill="' + tone.fill + '" stroke="' + tone.stroke + '" stroke-width="1.6"/>');
+    out.push('<text x="' + p.cx.toFixed(1) + '" y="' + (p.h > 50 ? p.cy - 4 : p.cy + 5).toFixed(1) +
+             '" text-anchor="middle" font-size="13.5" fill="' + tone.ink + '">' + esc(c.name || "") + '</text>');
+    if(c.oneLine && p.h > 50){
+      out.push('<text x="' + p.cx.toFixed(1) + '" y="' + (p.cy + 14).toFixed(1) +
+               '" text-anchor="middle" font-size="10.5" fill="' + tone.ink + '" opacity="0.72">' +
+               esc(String(c.oneLine).slice(0, 16)) + '</text>');
+    }
+    out.push('</g>');
+  });
+  out.push('</svg>');
+  return out.join("");
+}
+
 export async function renderHome(){
   if(S.cur) return;
   const box = $("#canvas");
   document.body.classList.add("home");
   $("#title").textContent = "今天从哪里开始";
-  $("#summary").textContent = "一个问题，一张图，一次讲透。";
-  box.innerHTML = '<div class="empty">正在看看今天有什么…</div>';
+  $("#summary").textContent = "一个概念一张卡，卡与卡连成体系。";
+  box.innerHTML = '<div class="empty">正在看看地图…</div>';
 
-  let due = [], courses = [], stats = {};
+  let due = [], courses = [], stats = {}, cs = [];
   try{
-    const [d1,d2,d3] = await Promise.all([
-      fetch("/api/due").then(r=>r.json()).catch(()=>({})),
-      fetch("/api/courses").then(r=>r.json()).catch(()=>({})),
-      fetch("/api/stats").then(r=>r.json()).catch(()=>({}))
+    const [d1, d2, d3, d4] = await Promise.all([
+      fetch("/api/due").then(r => r.json()).catch(() => ({})),
+      fetch("/api/courses").then(r => r.json()).catch(() => ({})),
+      fetch("/api/stats").then(r => r.json()).catch(() => ({})),
+      fetch("/api/concepts").then(r => r.json()).catch(() => ({}))
     ]);
-    due = d1.due || []; courses = d2.courses || []; stats = d3 || {};
+    due = d1.due || []; courses = d2.courses || []; stats = d3 || {}; cs = d4.concepts || [];
   }catch(e){}
 
   const openDoubts = (stats.doubts && stats.doubts.open) || 0;
-  const need = courses.filter(c => c.learned < c.total).slice(0,1)[0];
-  const dueOne = due[0];
+  const dueOne = due[0] || cs.find(c => (c.status || {}).nextReviewAt && c.status.nextReviewAt <= Date.now() / 1000);
 
-  // 只给一件事：到期 → 疑点 → 体系 → 空闲
   let next = null;
   if(dueOne){
-    next = {k:"复习", t:"《" + (dueOne.title || dueOne.question) + "》今天到期",
-            w:"上次答完隔了 " + (dueOne.intervalDays || 1) + " 天。先把它捡回来，比学新的划算。",
-            label:"开始复习", run:() => startQuiz(dueOne.id),
-            alt:"先看一遍", altRun:() => open(dueOne.id)};
+    next = {k: "复习", text: "《" + (dueOne.name || dueOne.title || dueOne.question || "") + "》到期了",
+            label: "开始复习", run: () => dueOne.topicId ? startQuiz(dueOne.topicId) : openConcept(dueOne.id)};
   }else if(openDoubts){
-    next = {k:"疑点", t:"有 " + openDoubts + " 个问题还悬着",
-            w:"未决疑点会让这篇一直停在「未掌握」。挑一个收尾。",
-            label:"去处理", run:() => showDoubts()};
-  }else if(need){
-    next = {k:"体系", t:"《" + need.title + "》还有 " + (need.total - need.learned) + " 个概念没学",
-            w:"顺着地图往前，比随机提问更容易连成片。",
-            label:"继续学", run:() => openCourse(need.id)};
-  }else if((stats.topics || 0) > 0){
-    next = {k:"空闲", t:"今天没有到期的",
-            w:"回去把某一篇的自测重做一遍，或者补一句自己的理解。",
-            label:"找一篇", run:() => { const s = $("#q_search"); if(s) s.focus(); }};
+    next = {k: "疑点", text: openDoubts + " 个问题还悬着", label: "去处理", run: () => showDoubts()};
   }
 
-  const empty = !due.length && !(stats.topics || 0) && !courses.length;
-
-  box.innerHTML =
-    `<div class="hero">
+  const hero = `<div class="hero">
        <div class="h1">今天学点什么</div>
-       <div class="hsub">问一句，它边讲边画一张结构图，再把每一页讲透。</div>
+       <div class="hsub">问一句，它边讲边画一张图，然后把这张图挂到你的地图上。</div>
        <div class="askbar">
          <input id="homeQ" placeholder="例如：为什么加盐会让水沸得更慢？" autocomplete="off">
          <button class="btn primary" id="homeGo">开始</button>
        </div>
-     </div>`
-    + (next ? `<div class="nextcard">
-         <div class="nk">下一步 · ${esc(next.k)}</div>
-         <div class="nt">${esc(next.t)}</div>
-         <div class="nw">${esc(next.w)}</div>
-         <div class="nacts">
-           <button class="btn primary" id="nextGo">${esc(next.label)}</button>
-           ${next.alt ? `<button class="btn" id="nextAlt">${esc(next.alt)}</button>` : ""}
-         </div>
-       </div>`
-      : (empty ? `<div class="hintline">还没有内容。写下第一个问题，20–60 秒后你会得到一张图和逐页讲解。</div>` : ""))
-    + `<div class="hmeta">
-         <span><b>${due.length}</b> 篇到期</span>
-         <span><b>${courses.length ? courses.map(c=>c.learned + "/" + c.total).join(" · ") : "未建"}</b>${courses.length ? " 概念" : " 体系"}</span>
-         <span><b>${openDoubts}</b> 个疑点</span>
-         <span><b>${stats.topics || 0}</b> 篇笔记</span>
-       </div>`;
+     </div>`;
+
+  const nextbar = next
+    ? `<div class="nextbar"><span class="nk">下一步 · ${esc(next.k)}</span>
+         <span class="nt">${esc(next.text)}</span>
+         <button class="btn" id="nextGo">${esc(next.label)}</button></div>`
+    : "";
+
+  const body = cs.length
+    ? `<div class="mapwrap">${mapSvg(cs)}</div>`
+    : `<div class="hintline">地图还是空的。写下第一个问题，它会变成这张图上的第一个框。</div>`;
+
+  const meta = `<div class="hmeta">
+       <span><b>${cs.length}</b> 个概念</span>
+       <span><b>${due.length}</b> 篇到期</span>
+       <span><b>${openDoubts}</b> 个疑点</span>
+       <span><b>${stats.topics || 0}</b> 篇内容</span>
+     </div>`;
+
+  box.innerHTML = hero + nextbar + body + meta;
 
   const q = box.querySelector("#homeQ");
   const go = () => {
@@ -788,7 +835,9 @@ export async function renderHome(){
   if(q) q.addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); go(); } });
   const gb = box.querySelector("#homeGo"); if(gb) gb.onclick = go;
   const nb = box.querySelector("#nextGo"); if(nb && next) nb.onclick = next.run;
-  const ab = box.querySelector("#nextAlt"); if(ab && next && next.altRun) ab.onclick = next.altRun;
+  box.querySelectorAll("[data-concept]").forEach(el => {
+    el.onclick = () => openConcept(el.getAttribute("data-concept"));
+  });
 }
 
 // 全局忙态：任何把 #go 禁掉的流程都会点亮顶部细线

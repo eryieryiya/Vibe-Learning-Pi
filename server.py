@@ -1009,6 +1009,135 @@ def save_topic(spec, question):
     return tid
 
 
+# ---------------- 概念层（v4）：概念是最小单元 ----------------
+CONCEPTS_DIR = os.path.join(ROOT, "concepts")
+os.makedirs(CONCEPTS_DIR, exist_ok=True)
+
+
+def concept_path(cid):
+    return os.path.join(CONCEPTS_DIR, cid + ".json")
+
+
+def load_concept(cid):
+    if not re.fullmatch(r"[0-9a-zA-Z\-]{4,48}", cid or ""):
+        return None
+    p = concept_path(cid)
+    if not os.path.isfile(p):
+        return None
+    try:
+        with open(p, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception as e:
+        sys.stderr.write("[concept-corrupt] %s %s\n" % (cid, err_brief(e)))
+        return None
+
+
+def save_concept(rec):
+    rec["updatedAt"] = time.time()
+    atomic_write_json(concept_path(rec["id"]), rec)
+    return rec["id"]
+
+
+def list_concepts():
+    out = []
+    for fn in sorted(os.listdir(CONCEPTS_DIR), reverse=True):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            c = json.load(open(os.path.join(CONCEPTS_DIR, fn), encoding="utf-8"))
+        except Exception:
+            continue
+        out.append({"id": c.get("id"), "name": c.get("name"),
+                    "oneLine": c.get("oneLine") or "",
+                    "topicId": c.get("topicId"),
+                    "systems": c.get("systems") or [],
+                    "links": c.get("links") or [],
+                    "status": c.get("status") or {},
+                    "createdAt": c.get("createdAt", 0)})
+    return out
+
+
+def concept_of_topic(tid):
+    for fn in os.listdir(CONCEPTS_DIR):
+        if not fn.endswith(".json"):
+            continue
+        try:
+            c = json.load(open(os.path.join(CONCEPTS_DIR, fn), encoding="utf-8"))
+        except Exception:
+            continue
+        if c.get("topicId") == tid:
+            return c
+    return None
+
+
+def concept_status_of(rec):
+    """从话题记录算出概念卡的状态。"""
+    spec = rec.get("spec") or {}
+    steps = spec.get("steps") or []
+    reviews = rec.get("reviews") or []
+    last = reviews[-1].get("at") if reviews else 0
+    return {"read": sum(1 for s in steps if s.get("detail")),
+            "total": len(steps),
+            "tests": len(reviews),
+            "lastTested": last or 0,
+            "nextReviewAt": rec.get("nextReviewAt") or 0,
+            "mastered": float(rec.get("intervalDays") or 0) > 7 and len(reviews) >= 2}
+
+
+def create_concept_from_topic(tid, spec, question):
+    """生成完立即建卡：一个概念一张卡，内容暂时指向话题（v4 第一期的过渡）。"""
+    existing = concept_of_topic(tid)
+    if existing:
+        return existing["id"]
+    rec = load_topic(tid) or {}
+    cid = "c" + tid.replace("-", "")
+    card = {
+        "id": cid,
+        "name": (spec.get("title") or question or "未命名")[:40],
+        "aliases": [question[:60]] if question else [],
+        "oneLine": (spec.get("summary") or "")[:80],
+        "topicId": tid,
+        "systems": [],
+        "links": [],
+        "sources": [],
+        "status": concept_status_of(rec),
+        "origin": {"question": question or "", "at": time.time()},
+        "createdAt": time.time(),
+    }
+    save_concept(card)
+    return cid
+
+
+def handle_concept_link(b):
+    a, z = str(b.get("from") or ""), str(b.get("to") or "")
+    if not a or not z or a == z:
+        return 400, {"error": "from/to required"}
+    ca, cz = load_concept(a), load_concept(z)
+    if not ca or not cz:
+        return 404, {"error": "no such concept"}
+    kind = str(b.get("type") or "related")
+    if kind not in ("prereq", "part_of", "related"):
+        kind = "related"
+    ca.setdefault("links", [])
+    ca["links"] = [l for l in ca["links"] if l.get("to") != z]
+    ca["links"].append({"to": z, "type": kind,
+                        "confidence": float(b.get("confidence") or 1.0),
+                        "origin": str(b.get("origin") or "manual")})
+    save_concept(ca)
+    return 200, {"ok": True, "concept": ca}
+
+
+def handle_concept_unlink(b):
+    a, z = str(b.get("from") or ""), str(b.get("to") or "")
+    ca = load_concept(a)
+    if not ca:
+        return 404, {"error": "no such concept"}
+    before = len(ca.get("links") or [])
+    ca["links"] = [l for l in (ca.get("links") or []) if l.get("to") != z]
+    save_concept(ca)
+    return 200, {"ok": True, "removed": before - len(ca["links"])}
+
+
 def list_topics():
     out = []
     for fn in sorted(os.listdir(TOPICS), reverse=True):
@@ -3222,6 +3351,17 @@ class H(BaseHTTPRequestHandler):
             return self._out(200, {"plan": st.get("plan")})
         if path == "/api/stats":
             return self._out(200, stats())
+        if path == "/api/concepts":
+            return self._out(200, {"concepts": list_concepts()})
+        if path.startswith("/api/concept/"):
+            c = load_concept(path[len("/api/concept/"):])
+            if not c:
+                return self._out(404, {"error": "no such concept"})
+            rec = load_topic(c.get("topicId") or "") or {}
+            return self._out(200, {"concept": c, "topic": {"id": rec.get("id"),
+                                  "spec": rec.get("spec"), "reviews": rec.get("reviews") or [],
+                                  "nextReviewAt": rec.get("nextReviewAt"),
+                                  "intervalDays": rec.get("intervalDays")}})
         if path == "/api/topics":
             items = list_topics()
             return self._out(200, {"topics": items, "total": len(items)})
@@ -3264,7 +3404,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path not in ("/api/ask", "/api/clarify", "/api/review", "/api/mynote", "/api/expand",
+        if u.path not in ("/api/ask", "/api/clarify", "/api/concept/link", "/api/concept/unlink", "/api/review", "/api/mynote", "/api/expand",
                           "/api/settings", "/api/schedule", "/api/sweep", "/api/tags",
                           "/api/edit", "/api/rollback", "/api/notes/export",
                           "/api/backfill-tags", "/api/restyle", "/api/topic/meta", "/api/backup", "/api/delete", "/api/restore", "/api/purge", "/api/doubt", "/api/doubt/auto", "/api/doubt/update", "/api/course", "/api/course/learn",
@@ -3282,6 +3422,10 @@ class H(BaseHTTPRequestHandler):
             return self._out(403, {"error": "forbidden_origin",
                                    "message": "跨站请求被拒绝"})
         b = self._body()
+        if u.path == "/api/concept/link":
+            return self._out(*handle_concept_link(b))
+        if u.path == "/api/concept/unlink":
+            return self._out(*handle_concept_unlink(b))
         if u.path == "/api/clarify":
             return self._out(*handle_clarify(b))
         if u.path == "/api/review":
@@ -3438,8 +3582,14 @@ class H(BaseHTTPRequestHandler):
             start_quality(tid, q, spec)
         except Exception as e:
             sys.stderr.write("[quality-start-fail] %s\n" % err_brief(e))
+        try:
+            cid = create_concept_from_topic(tid, spec, q)
+        except Exception as e:
+            sys.stderr.write("[concept-create-fail] %s\n" % err_brief(e))
+            cid = None
         fresh = load_topic(tid) or {}
-        return self._out(200, {"id": tid, "spec": spec, "warnings": warns, "attempts": attempts,
+        return self._out(200, {"id": tid, "conceptId": cid,
+                               "spec": spec, "warnings": warns, "attempts": attempts,
                                "quality": fresh.get("quality"),
                                "turns": fresh.get("turns") or [],
                                "tags": fresh.get("tags") or [],
