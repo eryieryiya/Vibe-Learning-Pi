@@ -54,12 +54,18 @@ export function computeRanks(spec){
 }
 
 // 分层布局：模型只管「第几层、层内第几个」，坐标由这里算，所以不重叠、永远是同一种读法
+// focus 允许写成 "a" 或 ["a"]；模型偶尔不给数组，这里统一兜住
+export function toArr(v){
+  if(Array.isArray(v)) return v;
+  return (v === undefined || v === null || v === "") ? [] : [v];
+}
+
 export function layout(spec){
   const pad = 46, gapX = 92, gapY = 36, minW = 880, minH = 520;
   const rank = computeRanks(spec);
   const seenAt = {};
   let k = 0;
-  (spec.steps || []).forEach(st => (st.focus || []).forEach(id => { if(seenAt[id] === undefined) seenAt[id] = ++k; }));
+  (spec.steps || []).forEach(st => toArr(st.focus).forEach(id => { if(seenAt[id] === undefined) seenAt[id] = ++k; }));
 
   const cols = {};
   spec.nodes.forEach((n, i) => { (cols[rank[n.id]] = cols[rank[n.id]] || []).push({n, i}); });
@@ -115,8 +121,8 @@ export function render(){
 
   const steps = spec.steps;
   const cum = new Set();
-  for(let i = 0; i <= S.step; i++) (steps[i].focus || []).forEach(id => cum.add(id));
-  let current = S.allMode ? new Set(spec.nodes.map(n => n.id)) : new Set(steps[S.step].focus);
+  for(let i = 0; i <= S.step; i++) toArr(steps[i].focus).forEach(id => cum.add(id));
+  let current = S.allMode ? new Set(spec.nodes.map(n => n.id)) : new Set(toArr(steps[S.step].focus));
   if(S.turnFocus){
     const owned = (spec.nodes || []).filter(n => n.origin === S.turnFocus).map(n => n.id);
     if(owned.length) current = new Set(owned);
@@ -124,7 +130,7 @@ export function render(){
   const visible = (S.allMode || S.turnFocus) ? new Set(spec.nodes.map(n => n.id)) : cum;
   const firstSeen = {};
   let ord = 0;
-  steps.forEach(st => (st.focus || []).forEach(id => { if(firstSeen[id] === undefined) firstSeen[id] = ++ord; }));
+  steps.forEach(st => toArr(st.focus).forEach(id => { if(firstSeen[id] === undefined) firstSeen[id] = ++ord; }));
 
   let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img">'
     + '<defs>'

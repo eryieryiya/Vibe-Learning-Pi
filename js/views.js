@@ -3,7 +3,7 @@ import { $, apiGet, apiPost, closeModal, esc, openModal } from "./core.js";
 import { S } from "./state.js";
 import { MASTERY_TXT, TONE, chartBlock, itemHTML, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
 import { startQuiz } from "./quiz.js";
-import { clearFu, deleteTopic, editStep, open, showEdits } from "./topic.js";
+import { ask, clearFu, deleteTopic, editStep, open, showEdits } from "./topic.js";
 
 export function applyQuality(id, quality){
   if(S.cur && S.cur.id === id) S.cur.quality = quality;
@@ -712,73 +712,83 @@ export async function renderHome(){
   const box = $("#canvas");
   document.body.classList.add("home");
   $("#title").textContent = "今天从哪里开始";
-  $("#summary").textContent = "有到期的就先复习，没有就在左侧提一个新问题。";
+  $("#summary").textContent = "一个问题，一张图，一次讲透。";
   box.innerHTML = '<div class="empty">正在看看今天有什么…</div>';
+
   let due = [], courses = [], stats = {};
   try{
-    const [d1, d2, d3] = await Promise.all([
-      fetch("/api/due").then(r => r.json()).catch(() => ({})),
-      fetch("/api/courses").then(r => r.json()).catch(() => ({})),
-      fetch("/api/stats").then(r => r.json()).catch(() => ({}))
+    const [d1,d2,d3] = await Promise.all([
+      fetch("/api/due").then(r=>r.json()).catch(()=>({})),
+      fetch("/api/courses").then(r=>r.json()).catch(()=>({})),
+      fetch("/api/stats").then(r=>r.json()).catch(()=>({}))
     ]);
     due = d1.due || []; courses = d2.courses || []; stats = d3 || {};
   }catch(e){}
 
-  const need = courses.filter(c => c.learned < c.total).slice(0, 1);
-  const dueRows = due.slice(0, 3).map(t =>
-    `<div class="row" data-id="${esc(t.id)}">· ${esc(t.title || t.question)}</div>`).join("");
+  const openDoubts = (stats.doubts && stats.doubts.open) || 0;
+  const need = courses.filter(c => c.learned < c.total).slice(0,1)[0];
+  const dueOne = due[0];
 
-  const focus = stats.focus;
-  const focusHTML = focus ? `<div class="focuscard">
-      <div class="fl"><div class="k">今天练这个</div>
-        <div class="v">《${esc(focus.title || "")}》</div>
-        <div class="why">${esc(focus.why || "")}</div></div>
-      <button class="btn" id="startFocus">开始</button>
-    </div>` : "";
+  // 只给一件事：到期 → 疑点 → 体系 → 空闲
+  let next = null;
+  if(dueOne){
+    next = {k:"复习", t:"《" + (dueOne.title || dueOne.question) + "》今天到期",
+            w:"上次答完隔了 " + (dueOne.intervalDays || 1) + " 天。先把它捡回来，比学新的划算。",
+            label:"开始复习", run:() => startQuiz(dueOne.id),
+            alt:"先看一遍", altRun:() => open(dueOne.id)};
+  }else if(openDoubts){
+    next = {k:"疑点", t:"有 " + openDoubts + " 个问题还悬着",
+            w:"未决疑点会让这篇一直停在「未掌握」。挑一个收尾。",
+            label:"去处理", run:() => showDoubts()};
+  }else if(need){
+    next = {k:"体系", t:"《" + need.title + "》还有 " + (need.total - need.learned) + " 个概念没学",
+            w:"顺着地图往前，比随机提问更容易连成片。",
+            label:"继续学", run:() => openCourse(need.id)};
+  }else if((stats.topics || 0) > 0){
+    next = {k:"空闲", t:"今天没有到期的",
+            w:"回去把某一篇的自测重做一遍，或者补一句自己的理解。",
+            label:"找一篇", run:() => { const s = $("#q_search"); if(s) s.focus(); }};
+  }
 
-  box.innerHTML = focusHTML + (due.length ? `<div class="duebar">
-      <b>${due.length}</b> 篇今天该复习
-      <span style="opacity:.8">${esc(due.slice(0,2).map(x => "《" + (x.title||x.question) + "》").join(" "))}</span>
-      <button class="go" id="startDue">开始复习</button>
-    </div>` : "") + `<div class="home">
-    <h3>今日概览</h3>
-    <div class="cards">
-      <div class="card">
-        <div class="k">今天要复习</div>
-        <div class="v">${due.length} <em>篇</em></div>
-        ${dueRows || '<div class="q">没有到期的。</div>'}
-      </div>
-      <div class="card">
-        <div class="k">体系进度</div>
-        <div class="v">${courses.length ? courses[0].learned + " <em>/ " + courses[0].total + " 个概念</em>" : "未建"}</div>
-        ${need.length
-          ? `<div class="row" data-cid="${esc(need[0].id)}">继续《${esc(need[0].title)}》</div>`
-          : `<div class="q">${courses.length ? "这门课学完了。" : "建一张概念地图，知道先学什么。"}</div>`}
-      </div>
-      <div class="card">
-        <div class="k">未决疑点</div>
-        <div class="v">${(stats.doubts && stats.doubts.open) || 0} <em>条</em></div>
-        <div class="row" id="openDoubts">${(stats.doubts && stats.doubts.open) ? "去处理" : "没有悬着的问题"}</div>
-      </div>
-      <div class="card">
-        <div class="k">累计</div>
-        <div class="v">${stats.topics || 0} <em>篇笔记</em></div>
-        <div class="q">连续 ${stats.streak || 0} 天 · 答题 ${stats.reviews || 0} 次</div>
-      </div>
-    </div>
-    <div class="loopnote">
-      <b>一次完整的学习是五步</b>
-      <span>学</span>读讲解 <i>→</i> <span>验</span>核事实 <i>→</i> <span>测</span>先答后看
-      <i>→</i> <span>记</span>写下自己的话 <i>→</i> <span>复</span>按期再问一遍
-      <div class="q" style="margin-top:6px;font-size:12px">打开任意一篇后，顶部会出现这五步的当前状态，点一下就能跳到对应动作。</div>
-    </div>
-  </div>`;
+  const empty = !due.length && !(stats.topics || 0) && !courses.length;
 
-  box.querySelectorAll(".row[data-id]").forEach(el => el.onclick = () => open(el.dataset.id));
-  box.querySelectorAll(".row[data-cid]").forEach(el => el.onclick = () => openCourse(el.dataset.cid));
-  const od = box.querySelector("#openDoubts"); if(od) od.onclick = () => showDoubts();
-  const sd = box.querySelector("#startDue"); if(sd) sd.onclick = () => open(due[0].id);
-  const sf = box.querySelector("#startFocus"); if(sf) sf.onclick = () => open(focus.id);
+  box.innerHTML =
+    `<div class="hero">
+       <div class="h1">今天学点什么</div>
+       <div class="hsub">问一句，它边讲边画一张结构图，再把每一页讲透。</div>
+       <div class="askbar">
+         <input id="homeQ" placeholder="例如：为什么加盐会让水沸得更慢？" autocomplete="off">
+         <button class="btn primary" id="homeGo">开始</button>
+       </div>
+     </div>`
+    + (next ? `<div class="nextcard">
+         <div class="nk">下一步 · ${esc(next.k)}</div>
+         <div class="nt">${esc(next.t)}</div>
+         <div class="nw">${esc(next.w)}</div>
+         <div class="nacts">
+           <button class="btn primary" id="nextGo">${esc(next.label)}</button>
+           ${next.alt ? `<button class="btn" id="nextAlt">${esc(next.alt)}</button>` : ""}
+         </div>
+       </div>`
+      : (empty ? `<div class="hintline">还没有内容。写下第一个问题，20–60 秒后你会得到一张图和逐页讲解。</div>` : ""))
+    + `<div class="hmeta">
+         <span><b>${due.length}</b> 篇到期</span>
+         <span><b>${courses.length ? courses.map(c=>c.learned + "/" + c.total).join(" · ") : "未建"}</b>${courses.length ? " 概念" : " 体系"}</span>
+         <span><b>${openDoubts}</b> 个疑点</span>
+         <span><b>${stats.topics || 0}</b> 篇笔记</span>
+       </div>`;
+
+  const q = box.querySelector("#homeQ");
+  const go = () => {
+    const v = ((q && q.value) || "").trim();
+    if(!v){ if(q) q.focus(); return; }
+    $("#q").value = v;
+    ask();
+  };
+  if(q) q.addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); go(); } });
+  const gb = box.querySelector("#homeGo"); if(gb) gb.onclick = go;
+  const nb = box.querySelector("#nextGo"); if(nb && next) nb.onclick = next.run;
+  const ab = box.querySelector("#nextAlt"); if(ab && next && next.altRun) ab.onclick = next.altRun;
 }
 
 // 全局忙态：任何把 #go 禁掉的流程都会点亮顶部细线
