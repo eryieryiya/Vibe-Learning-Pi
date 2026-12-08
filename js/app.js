@@ -561,7 +561,11 @@ async function submitAnswer(){
         + d.missing.map(m => '<li>' + esc(m) + '</li>').join("") + '</ul>';
     }
     if(d.correction) g += '<div style="margin-top:6px"><b>纠正：</b>' + esc(d.correction) + '</div>';
-    if(d.intervalDays) g += '<div style="margin-top:6px;color:#8a8178">下次 ' + d.intervalDays + ' 天后复盘</div>';
+    if(d.intervalDays){
+      g += '<div style="margin-top:6px;color:#8a8178">本轮答完，下次 ' + d.intervalDays + ' 天后复盘</div>';
+    }else if(d.total && d.answered != null && d.answered < d.total){
+      g += '<div style="margin-top:6px;color:#8a8178">本轮 ' + d.answered + '/' + d.total + ' 题，答完统一排期</div>';
+    }
     g += '</div>';
     $("#refBox").innerHTML = refHTML + g;
     refreshCur();
@@ -1044,14 +1048,34 @@ setTimeout(bindExplainScroll, 1500);
 
 let turnFocus = null;
 
-async function followUp(q){
+// 显式意图：只有带冒号的前缀才算声明。「重新画一张图，字号调大」仍是追问。
+const INTENT_NEW = /^(?:重新画|重画|新话题|换个话题|另起一篇|换一篇)\s*[：:]\s*/;
+const INTENT_FOLLOW = /^(?:追问|接着问|顺着问|继续说)\s*[：:]\s*/;
+
+function splitIntent(text){
+  if(INTENT_NEW.test(text)) return {q: text.replace(INTENT_NEW, "").trim(), mode: "new"};
+  if(INTENT_FOLLOW.test(text)) return {q: text.replace(INTENT_FOLLOW, "").trim(), mode: "follow"};
+  return {q: text, mode: ""};
+}
+
+// 「重新画」按钮只在已经有一篇的时候出现：它是退出当前话题的出口
+function syncDrawButtons(){
+  const nb = $("#newdraw");
+  if(!nb) return;
+  nb.style.display = cur ? "" : "none";
+  nb.disabled = !cur || busy;
+}
+
+async function followUp(q, mode){
   busy = true;
   const btn = $("#go");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 追问中…';
   $("#warn").textContent = "把这一问接到图上，通常 10–25 秒。";
   try{
+    const body = {question: q, topicId: cur.id};
+    if(mode) body.mode = mode;
     const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({question: q, topicId: cur.id})});
+      body: JSON.stringify(body)});
     const d = await r.json();
     if(d.kind === "patch"){
       cur.spec = d.spec; cur.turns = d.turns || []; cur.quality = d.quality || cur.quality;
@@ -1072,18 +1096,18 @@ async function followUp(q){
       const label = d.kind === "out_of_scope" ? "超出这张图的范围" : "改动太大";
       openModal(label,
         '<div class="ref">' + esc(d.message || "") + '</div>'
-        + '<div class="placeholder-note" style="margin-top:10px">要把它当成新问题单独画一篇吗？</div>',
-        '<button class="btn primary" id="newTopic">新开一篇</button>'
-        + '<button class="btn" id="stayHere">留在这篇</button>');
+        + '<div class="placeholder-note" style="margin-top:10px">两个选择：当成新话题另画一篇（不碰这篇），' +
+          '还是留在这篇里只做文字回答。</div>',
+        '<button class="btn primary" id="newTopic">重新画一篇</button>'
+        + '<button class="btn" id="stayHere">留在这篇追问</button>');
       $("#newTopic").onclick = () => {
         $("#modal").classList.remove("on");
-        cur = null; $("#title").textContent = "新问题"; $("#summary").textContent = "";
-        $("#q").value = q; $("#go").textContent = "画给我看";
-        $("#q").placeholder = "想弄懂什么？例如：为什么天空是蓝的";
-        $("#canvas").innerHTML = '<div class="empty">按「画给我看」生成新的一篇。</div>';
-        renderTurns();
+        $("#q").value = q; ask("new");
       };
-      $("#stayHere").onclick = () => { $("#modal").classList.remove("on"); $("#q").value = q; };
+      $("#stayHere").onclick = () => {
+        $("#modal").classList.remove("on");
+        $("#q").value = q; ask("follow");
+      };
     }else{
       $("#warn").textContent = d.message || "追问失败，再试一次";
     }
@@ -1661,6 +1685,7 @@ $("#courseBack").onclick = () => {
   $("#excap").textContent = "讲解";
   $("#exbody").innerHTML = '<span class="placeholder-note">选一个话题，这里会显示每一页的详细讲解。</span>';
   $("#expoints").innerHTML = ""; $("#dots").innerHTML = ""; $("#turns").innerHTML = "";
+  syncDrawButtons();
   renderLoop(); renderHome(); loadList();
 };
 
@@ -1966,18 +1991,26 @@ async function open(id){
   renderSysline();
   $("#go").textContent = "继续追问";
   $("#q").placeholder = "接着问：那如果……";
+  syncDrawButtons();
 }
 
-async function ask(){
-  const q = $("#q").value.trim();
-  if(!q || busy) return;
-  if(cur){ return followUp(q); }
+async function ask(forceMode){
+  const raw = $("#q").value.trim();
+  if(!raw || busy) return;
+  const parsed = splitIntent(raw);
+  const q = parsed.q;
+  const mode = forceMode || parsed.mode;
+  if(!q){ $("#warn").textContent = "触发词后面还要写清楚要画什么。"; return; }
+  // 有当前话题、又不是「重新画」→ 走追问
+  if(cur && mode !== "new"){ return followUp(q, mode); }
   busy = true; const btn = $("#go");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 画图中…';
-  $("#warn").textContent = "第一次提问模型要现想现画，通常 20-60 秒。";
+  $("#warn").textContent = cur ? "重新画一篇：当前这篇不动，另开一条。" : "第一次提问模型要现想现画，通常 20-60 秒。";
   try{
+    const body = {question: q};
+    if(mode) body.mode = mode;
     const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({question:q})});
+      body: JSON.stringify(body)});
     const d = await r.json();
     if(d.error){ $("#warn").textContent = d.message || "失败了，再试一次"; return; }
     $("#warn").textContent = (d.warnings && d.warnings.length)
@@ -1991,10 +2024,12 @@ async function ask(){
     $("#q").placeholder = "接着问：那如果……";
   } catch(e){
     $("#warn").textContent = "连不上本地服务，确认 server.py 还在跑。";
-  } finally { busy = false; btn.disabled = false; btn.textContent = "画给我看"; }
+  } finally { busy = false; btn.disabled = false;
+    btn.textContent = cur ? "继续追问" : "画给我看"; syncDrawButtons(); }
 }
 
-$("#go").onclick = ask;
+$("#go").onclick = () => ask();
+$("#newdraw").onclick = () => ask("new");
 $("#q").addEventListener("keydown", e=>{ if(e.key==="Enter" && (e.metaKey||e.ctrlKey)) ask(); });
 $("#prev").onclick = ()=>{ if(!cur) return; allMode=false; step = Math.max(0, step-1); render(); };
 $("#next").onclick = ()=>{ if(!cur) return; allMode=false; step = Math.min(cur.spec.steps.length-1, step+1); render(); };

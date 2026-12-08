@@ -605,8 +605,116 @@ def t_notes_export():
     check("索引里有这篇", "笔记测试" in content)
 
 
+def t_topic_boundary():
+    print("[16] 话题边界：重新画 vs 追问")
+    q, m = S.split_intent("重新画：为什么冬天冷")
+    check("「重新画：」判为新话题", m == "new" and q == "为什么冬天冷", (q, m))
+    q, m = S.split_intent("换一篇: 讲讲 TCP")
+    check("「换一篇:」判为新话题", m == "new" and q == "讲讲 TCP", (q, m))
+    q, m = S.split_intent("追问：那如果是夏天呢")
+    check("「追问：」判为追问", m == "follow" and q == "那如果是夏天呢", (q, m))
+    q, m = S.split_intent("重新画一张图，字号调大")
+    check("不带冒号的「重新画一张图」仍是追问", m == "" and q.startswith("重新画"), (q, m))
+    q, m = S.split_intent("新话题这件事怎么看")
+    check("不带冒号的「新话题」不误判", m == "", (q, m))
+    q, m = S.split_intent("  追问:带空格  ")
+    check("允许空格与半角冒号", m == "follow" and q == "带空格", (q, m))
+
+    # 强制追问：模型判越界也必须给出文字答案，不把问题丢回给用户
+    spec = _mk_spec()
+    tid = S.save_topic(spec, "越界追问")
+    orig = S.call_pi
+    S.call_pi = lambda *a, **k: '```json\n{"outOfScope": true, "note": "这问到光学去了"}\n```'
+    try:
+        res, err = S.ask_followup(tid, "为什么天空是蓝的", force_follow=True)
+    finally:
+        S.call_pi = orig
+    check("强制追问不抛越界", err is None and isinstance(res, dict) and res.get("kind") == "chat", res)
+    check("强制追问给了文字内容", "光学" in (res.get("answer") or ""), res.get("answer"))
+    last = (S.load_topic(tid).get("turns") or [])[-1]
+    check("强制追问写进追问记录", last.get("forcedFollow") is True and last.get("kind") == "chat", last)
+
+    # 不强制时保持原来的越界语义（交给界面让用户选）
+    S.call_pi = lambda *a, **k: '```json\n{"outOfScope": true, "note": "换了主题"}\n```'
+    try:
+        res2, _ = S.ask_followup(tid, "为什么天空是蓝的")
+    finally:
+        S.call_pi = orig
+    check("自动模式仍报越界", isinstance(res2, dict) and res2.get("kind") == "out_of_scope", res2)
+
+
+def t_round_schedule():
+    print("[17] 轮末按均分排期")
+    spec = _mk_spec(quiz=[{"q": "一？", "a": "答一"}, {"q": "二？", "a": "答二"}, {"q": "三？", "a": "答三"}])
+    tid = S.save_topic(spec, "轮末排期")
+    code, o1 = S.handle_review({"id": tid, "qIndex": 0, "selfScore": 1})
+    check("第 1 题不排期", o1.get("ok") and o1.get("scheduled") is False and "intervalDays" not in o1, o1)
+    code, o2 = S.handle_review({"id": tid, "qIndex": 1, "selfScore": 3})
+    check("第 2 题不排期", o2.get("scheduled") is False, o2)
+    check("中途进度可见", o2.get("answered") == 2 and o2.get("total") == 3, o2)
+    code, o3 = S.handle_review({"id": tid, "qIndex": 2, "selfScore": 3})
+    check("答齐后一次性排期", o3.get("scheduled") is True and o3.get("intervalDays"), o3)
+
+    st = S.load_settings()
+    st["_reviewCount"] = 0
+    exp_days, _ = S.next_interval(2, 0, float(st["review"]["ease"]["start"]), st)
+    check("间隔按均分（1,3,3→2 档）算，而不是最后一题",
+          o3.get("intervalDays") == exp_days and o3["policy"]["avgScore"] == 2,
+          (o3.get("intervalDays"), exp_days, o3.get("policy")))
+    rec = S.load_topic(tid)
+    check("均分被记下来", abs(float(rec["policy"]["avg"]) - 2.33) < 0.02, rec.get("policy"))
+    check("轮次推进到 2", int(rec.get("round") or 0) == 2, rec.get("round"))
+    check("三题都记在同一轮", all(int(r.get("round") or 0) == 1 for r in rec["reviews"]),
+          [r.get("round") for r in rec["reviews"]])
+
+    # 单题话题照旧：答完立刻排期（回归）
+    spec1 = _mk_spec()
+    tid1 = S.save_topic(spec1, "单题排期")
+    code, s1 = S.handle_review({"id": tid1, "qIndex": 0, "selfScore": 3})
+    check("单题话题立即排期", s1.get("scheduled") is True and s1.get("intervalDays"), s1)
+
+
+def t_style_pages():
+    print("[18] 文风只改命中页")
+    bad = "不是这样，而是那样。不是甲，而是乙。——总结：好的。让我们开始。"
+    check("脏页命中非空", len(S.step_style_hits({"detail": bad, "points": []})) >= 4,
+          S.step_style_hits({"detail": bad, "points": []}))
+    check("干净页不命中", S.step_style_hits({"detail": "水汽凝结成小水滴，所以云是白的。", "points": ["凝结"]}) == [])
+
+    spec = _mk_spec(detail="水汽凝成小水滴，所以云看起来是白的，跟散射无关。")
+    called = {"n": 0}
+    orig = S.call_pi
+    S.call_pi = lambda *a, **k: called.__setitem__("n", called["n"] + 1) or "{}"
+    try:
+        out = S.soften_style(spec)
+    finally:
+        S.call_pi = orig
+    check("命中不足四次不调模型", called["n"] == 0 and out["style"]["fixed"] is False, out.get("style"))
+
+    spec2 = _mk_spec(detail=bad)
+    spec2["steps"].append({"caption": "第二页", "focus": ["b"],
+                           "detail": "这一页是干净的，讲的是因果链条，没有那些腔调。", "points": ["因果"]})
+    prompts = []
+
+    def fake(prompt, **k):
+        prompts.append(prompt)
+        return ('```json\n{"details": ["水汽凝成小水滴以后，各种颜色的光被均匀地散开，'
+                '所以云看上去是白的，和天空的蓝不是一回事，这里只改这一页的正文。"]}\n```')
+
+    S.call_pi = fake
+    try:
+        out2 = S.soften_style(spec2)
+    finally:
+        S.call_pi = orig
+    sent = json.loads(prompts[0].split("\n", 1)[1])["details"] if prompts else []
+    check("只发命中的一页", len(prompts) == 1 and len(sent) == 1, (len(prompts), len(sent)))
+    check("只跑一轮并记账", out2["style"]["passes"] == 1 and out2["style"]["rewrittenPages"] == 1,
+          out2.get("style"))
+    check("干净页没被动", spec2["steps"][1]["detail"].startswith("这一页是干净的"), spec2["steps"][1])
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)

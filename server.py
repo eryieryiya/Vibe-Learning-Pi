@@ -768,6 +768,12 @@ def style_hits(text):
     return hits
 
 
+def step_style_hits(step):
+    """单页的文风命中：只看这页自己的 detail 与要点。"""
+    text = (step.get("detail") or "") + "\n" + "\n".join(step.get("points") or [])
+    return style_hits(text)
+
+
 def spec_style_hits(spec):
     parts = [spec.get("title") or "", spec.get("summary") or ""]
     for st in spec.get("steps") or []:
@@ -787,27 +793,33 @@ STYLE_FIX_SYSTEM = """你是文字编辑。只改文风，不改事实、结构�
 
 
 def soften_style(spec):
-    """命中较多时，只重写 detail，结构一律不动。失败就保留原样。"""
+    """命中较多时，只重写**命中的那几页** detail，结构一律不动。失败就保留原样。
+
+    2026-12-08 改动：以前是把全部页一次性重发，命中不足还会再来一轮（最多两次模型调用）。
+    实际额外成本是一整轮生成那么长。现在只发改命中页、且只改一轮；剩下的命中原样记账，
+    交给「润色」按钮人工决定，不再自动多烧一次调用。
+    """
     hits = spec_style_hits(spec)
-    if len(hits) < 4:
-        spec["style"] = {"hits": len(hits), "items": [h[0] for h in hits][:6], "fixed": False}
+    steps = spec.get("steps") or []
+    hit_idx = [i for i, st in enumerate(steps) if step_style_hits(st)]
+    if len(hits) < 4 or not hit_idx:
+        spec["style"] = {"hits": len(hits), "items": [h[0] for h in hits][:6], "fixed": False,
+                         "pages": hit_idx}
         return spec
-    best, advice = len(hits), ""
-    for _ in range(2):
-        try:
-            _rewrite_details(spec, advice)
-        except Exception as e:
-            sys.stderr.write("[style-fail] %s\n" % err_brief(e))
-            break
-        now = spec_style_hits(spec)
-        if len(now) == 0 or len(now) >= best:
-            best = len(now)
-            break
-        best = len(now)
-        advice = "、".join(sorted({h[0] for h in now}))
-    spec["style"] = {"hits": best, "before": len(hits),
-                     "items": [h[0] for h in spec_style_hits(spec)][:6], "fixed": True}
-    sys.stderr.write("[style] 改写 %d -> %d 处\n" % (len(hits), best))
+    try:
+        _rewrite_details(spec, "", hit_idx)
+    except Exception as e:
+        sys.stderr.write("[style-fail] %s\n" % err_brief(e))
+        spec["style"] = {"hits": len(hits), "before": len(hits), "items": [h[0] for h in hits][:6],
+                         "fixed": False, "pages": hit_idx, "error": err_brief(e)}
+        return spec
+    now = spec_style_hits(spec)
+    left = [i for i, st in enumerate(steps) if step_style_hits(st)]
+    spec["style"] = {"hits": len(now), "before": len(hits),
+                     "items": [h[0] for h in now][:6], "fixed": True,
+                     "pages": hit_idx, "rewrittenPages": len(hit_idx),
+                     "unfixedPages": len(left), "passes": 1}
+    sys.stderr.write("[style] 改写 %d -> %d 处（页 %s）\n" % (len(hits), len(now), hit_idx))
     return spec
 
 
@@ -1620,9 +1632,17 @@ def list_courses():
     return out
 
 
-def _rewrite_details(spec, advice=""):
-    """调一次模型重写 detail，返回是否写入了新文本。"""
-    payload = {"details": [st.get("detail") or "" for st in spec.get("steps") or []]}
+def _rewrite_details(spec, advice="", indexes=None):
+    """调一次模型重写 detail，返回是否写入了新文本。
+
+    ``indexes`` 给定时只发这几页（按传入顺序对回原页），省调用时间。
+    """
+    steps = spec.get("steps") or []
+    idx = [i for i in (indexes if indexes is not None else range(len(steps)))
+           if 0 <= i < len(steps)]
+    if not idx:
+        return False
+    payload = {"details": [steps[i].get("detail") or "" for i in idx]}
     prompt = "按规则改写下面这些段落：\n" + json.dumps(payload, ensure_ascii=False)
     if advice:
         prompt += "\n\n上一版还有这些问题，这次必须彻底改掉：" + advice
@@ -1630,10 +1650,10 @@ def _rewrite_details(spec, advice=""):
     data = extract_json(raw)
     new = data.get("details") or []
     wrote = False
-    for i, st in enumerate(spec.get("steps") or []):
-        if i < len(new) and isinstance(new[i], str) and len(new[i]) >= 50:
-            st["detail"] = new[i]
-            st["editedBy"] = st.get("editedBy") or "style"
+    for pos, i in enumerate(idx):
+        if pos < len(new) and isinstance(new[pos], str) and len(new[pos]) >= 50:
+            steps[i]["detail"] = new[pos]
+            steps[i]["editedBy"] = steps[i].get("editedBy") or "style"
             wrote = True
     return wrote
 
@@ -1649,9 +1669,10 @@ def handle_restyle(b):
         return 200, {"ok": True, "changed": False, "before": 0, "after": 0}
 
     best, advice = before, ""
+    hit_idx = [i for i, st in enumerate(spec.get("steps") or []) if step_style_hits(st)]
     for _ in range(2):
         try:
-            _rewrite_details(spec, advice)
+            _rewrite_details(spec, advice, hit_idx)
         except Exception as e:
             sys.stderr.write("[restyle-fail] %s\n" % err_brief(e))
             if _ == 0:
@@ -2298,7 +2319,25 @@ def validate_patch(patch, spec):
     return "ok", ""
 
 
-def ask_followup(tid, question):
+# ---------------- 话题边界：重新画 vs 追问 ----------------
+# 只有带冒号的显式前缀才算「意图声明」。「重新画一张图，字号调大」是追问，不是新话题。
+INTENT_NEW = re.compile(r"^(?:重新画|重画|新话题|换个话题|另起一篇|换一篇)\s*[：:]\s*")
+INTENT_FOLLOW = re.compile(r"^(?:追问|接着问|顺着问|继续说)\s*[：:]\s*")
+
+
+def split_intent(text):
+    """从输入里拆出显式意图。返回 (正文, 'new' | 'follow' | '')。"""
+    raw = str(text or "").strip()
+    m = INTENT_NEW.match(raw)
+    if m:
+        return raw[m.end():].strip(), "new"
+    m = INTENT_FOLLOW.match(raw)
+    if m:
+        return raw[m.end():].strip(), "follow"
+    return raw, ""
+
+
+def ask_followup(tid, question, force_follow=False):
     rec = load_topic(tid)
     if not rec:
         return None, "no such topic"
@@ -2308,6 +2347,9 @@ def ask_followup(tid, question):
     turn_id = "t%d" % (len(rec.get("turns") or []) + 1)
     prompt = ("已有的图如下（JSON）：\n" + json.dumps(compact_spec(spec), ensure_ascii=False) +
               "\n\n学生的追问：" + question)
+    if force_follow:
+        prompt += ("\n\n（学生明确说了这是追问，要留在这张图里：不要输出 outOfScope。"
+                   "确实超出这张图的部分，就用 chatDetail 写文字回答，图只补真正相关的节点。）")
     raw = call_pi(prompt, system=FOLLOWUP_SYSTEM, timeout=CFG["timeout"])
     try:
         patch = extract_json(raw)
@@ -2319,6 +2361,18 @@ def ask_followup(tid, question):
     if not isinstance(patch, dict):
         return {"kind": "error", "message": "模型这次没给出可用的改动，再问一次"}, None
     kind, msg = validate_patch(patch, spec)
+    if kind in ("out_of_scope", "too_big") and force_follow:
+        # 说了追问就一定要有答案：不动图，改成文字回答，不把问题丢回给用户
+        text = str(patch.get("chatDetail") or patch.get("note") or msg or "").strip()
+        head = ("这一问超出这张图的范围，" if kind == "out_of_scope"
+                else "这次改动超过现有图的一半，")
+        answer = head + "按你的要求留在这篇，只做文字回答。\n\n" + (text or "（模型没给出文字内容）")
+        rec.setdefault("turns", []).append({"id": turn_id, "q": question, "at": time.time(),
+                                            "kind": "chat", "answer": answer[:2000],
+                                            "forcedFollow": True})
+        write_rec(rec)
+        return {"kind": "chat", "turnId": turn_id, "answer": answer,
+                "note": "按追问处理，未动图"}, None
     if kind == "out_of_scope":
         return {"kind": "out_of_scope", "message": msg}, None
     if kind == "too_big":
@@ -2506,6 +2560,7 @@ def handle_review(b):
 
     auto = None
     overrode = False
+    over_round = None
     if self_score is None:
         if not (0 <= qi < len(quiz)):
             return 400, {"error": "no such question"}
@@ -2530,30 +2585,61 @@ def handle_review(b):
                 r["override"] = True
                 r["selfScore"] = score
                 r["finalScore"] = score
+                over_round = int(r.get("round") or 1)
                 overrode = True
                 break
 
     st = load_settings()
     prev = int(rec.get("intervalDays") or 0)
     ef = float(rec.get("ease") or st["review"]["ease"]["start"])
-    st["_reviewCount"] = len(rec.get("reviews") or [])
-    days, ef = next_interval(score, prev, ef, st)
-    rec["ease"] = ef
-    rec["policy"] = {"days": days, "ease": ef, "rubric": RUBRIC}
-    rec["intervalDays"] = days
-    rec["nextReviewAt"] = time.time() + days * 86400
+    # 覆盖评分时，排期要按被覆盖的那条所在的轮次重算，而不是「下一轮」
+    rnd = int(rec.get("round") or 1) if over_round is None else int(over_round)
 
     if not overrode:
-        entry = {"at": time.time(), "qIndex": qi, "answer": answer,
+        entry = {"at": time.time(), "qIndex": qi, "answer": answer, "round": rnd,
                  "auto": auto, "selfScore": None if auto else score,
                  "override": False, "finalScore": score, "source": source,
-                 "policy": {"days": days, "ease": ef}}
+                 "policy": None}
         rec.setdefault("reviews", []).append(entry)
+
+    # 一轮多题时，排期只在这一轮答齐之后做一次，用这一轮的平均分。
+    # 以前是每题都排一次，最后由最后一题决定间隔（答得再好也可能被打回「明天」）。
+    total_q = len(quiz)
+    answered = {int(r.get("qIndex") or 0) for r in rec.get("reviews") or []
+                if int(r.get("round") or 1) == rnd}
+    complete = total_q == 0 or len(answered) >= total_q
+    scheduled = False
+    days, ef_now = prev, ef
+    if complete:
+        scores = [int(r.get("finalScore") or r.get("score") or 0) for r in rec.get("reviews") or []
+                  if int(r.get("round") or 1) == rnd]
+        scores = [x for x in scores if x in (1, 2, 3)]
+        avg = (sum(scores) / float(len(scores))) if scores else 1.0
+        avg_score = 3 if avg >= 2.5 else (2 if avg >= 1.5 else 1)
+        st["_reviewCount"] = max(0, rnd - 1)          # 本次之前的完整轮数
+        days, ef_now = next_interval(avg_score, prev, ef, st)
+        rec["ease"] = ef_now
+        rec["policy"] = {"days": days, "ease": ef_now, "rubric": RUBRIC,
+                         "round": rnd, "avg": round(avg, 2), "avgScore": avg_score,
+                         "answers": len(scores)}
+        rec["intervalDays"] = days
+        rec["nextReviewAt"] = time.time() + days * 86400
+        rec["round"] = max(int(rec.get("round") or 1), rnd + 1)
+        for r in rec.get("reviews") or []:
+            if int(r.get("round") or 1) == rnd:
+                r["policy"] = {"days": days, "ease": ef_now}
+        scheduled = True
+    else:
+        rec["round"] = rnd
+        rec["pendingRound"] = {"round": rnd, "answered": len(answered), "total": total_q}
     write_rec(rec)
 
-    out = {"ok": True, "source": source, "score": score,
-           "intervalDays": days, "nextReviewAt": rec["nextReviewAt"],
+    out = {"ok": True, "source": source, "score": score, "round": rnd,
+           "scheduled": scheduled, "answered": len(answered), "total": total_q,
            "reviews": len(rec.get("reviews") or []), "override": overrode}
+    if scheduled:
+        out.update({"intervalDays": days, "nextReviewAt": rec["nextReviewAt"],
+                    "policy": rec.get("policy")})
     if auto:
         out.update({"verdict": auto["verdict"], "missing": auto["missing"],
                     "correction": auto["correction"], "covered": auto["covered"],
@@ -3215,18 +3301,22 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 sys.stderr.write("[expand-error] %s\n" % err_brief(e))
                 return self._out(200, {"error": "expand_failed", "message": "补详解失败了，再试一次"})
-        q = str(b.get("question") or "").strip()
+        q, intent = split_intent(b.get("question"))
+        mode = str(b.get("mode") or "").strip().lower() or intent
+        if mode not in ("new", "follow"):
+            mode = ""
         if not q:
             return self._out(400, {"error": "empty question"})
         if len(q) > 300:
             return self._out(400, {"error": "question too long"})
         t0 = time.time()
 
-        topic_id = str(b.get("topicId") or "").strip()
+        # mode=new 表示「重新画一篇」：不看 topicId，直接开新话题
+        topic_id = "" if mode == "new" else str(b.get("topicId") or "").strip()
         if topic_id:
             try:
                 with _PI_GATE:
-                    res, err = ask_followup(topic_id, q)
+                    res, err = ask_followup(topic_id, q, force_follow=(mode == "follow"))
             except subprocess.TimeoutExpired:
                 return self._out(200, {"kind": "error", "message": "追问超时了，换个说法试试"})
             except Exception as e:
@@ -3235,9 +3325,14 @@ class H(BaseHTTPRequestHandler):
             if err:
                 return self._out(404, {"error": err})
             if res["kind"] in ("out_of_scope", "too_big"):
-                return self._out(200, dict(res, id=topic_id))
+                out = dict(res or {})
+                out.update({"id": topic_id, "mode": mode or "auto"})
+                return self._out(200, out)
             if res["kind"] == "chat":
-                return self._out(200, dict(res, id=topic_id, elapsed=round(time.time() - t0, 1)))
+                out = dict(res or {})
+                out.update({"id": topic_id, "mode": mode or "auto",
+                            "elapsed": round(time.time() - t0, 1)})
+                return self._out(200, out)
 
             tid = topic_id
             new_idx = res["info"].get("addedSteps") or []
@@ -3246,6 +3341,7 @@ class H(BaseHTTPRequestHandler):
                                  args=(tid, res["turnId"], new_idx, q), daemon=True).start()
             rec = load_topic(tid) or {}
             return self._out(200, {"id": tid, "kind": "patch", "turnId": res["turnId"],
+                                   "mode": mode or "auto",
                                    "spec": rec.get("spec"), "info": res["info"],
                                    "note": res.get("note") or "",
                                    "turns": rec.get("turns") or [],
