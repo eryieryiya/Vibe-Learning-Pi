@@ -718,8 +718,36 @@ def t_style_pages():
     check("干净页没被动", spec2["steps"][1]["detail"].startswith("这一页是干净的"), spec2["steps"][1])
 
 
+def t_clarify():
+    check("没有补答时原样返回", S.compose_answers("Q", []) == "Q" and S.compose_answers("Q", None) == "Q")
+    q = S.compose_answers("什么是熵", [{"q": "你想弄懂哪一层", "a": "热量为什么单向流"}])
+    check("补答拼进提问", "【学生补充" in q and "热量为什么单向流" in q, q[-80:])
+    q2 = S.compose_answers("Q", [{"q": "空答案", "a": ""}])
+    check("空答案不拼", q2 == "Q", q2)
+
+    orig = S.call_pi
+    S.call_pi = lambda *a, **k: '```json\n{"questions":[{"q":"你卡在哪一步","options":["公式看不懂","不知道用在哪","两者都有"]},{"q":"第二个问题","options":["是"]},{"q":"第三个应被丢弃","options":["x"]}]}\n```'
+    try:
+        code, out = S.handle_clarify({"question": "什么是卷积"})
+    finally:
+        S.call_pi = orig
+    qs = out.get("questions") or []
+    check("最多两问", len(qs) == 2, len(qs))
+    check("候选答案保留", qs and qs[0]["options"][0] == "公式看不懂", qs[:1])
+
+    def boom(*a, **k):
+        raise RuntimeError("down")
+    S.call_pi = boom
+    try:
+        code2, out2 = S.handle_clarify({"question": "什么是卷积"})
+    finally:
+        S.call_pi = orig
+    check("模型挂了就空着", out2.get("questions") == [] and out2.get("degraded") is True, out2)
+    check("缺问题返回 400", S.handle_clarify({})[0] == 400)
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)

@@ -841,6 +841,56 @@ def ask_model(question):
         return soften_style(spec), warn, 2
 
 
+# ---------------- 开讲前先问一两句 ----------------
+CLARIFY_SYS = """你是一位备课老师。学生提了一个问题，你要在开讲前确认一两件事，否则容易讲偏。
+
+只输出 JSON：{"questions":[{"q":"问题","options":["候选答案","候选答案"]}]}
+
+规则：
+- 最多 2 个问题，通常 1 个就够。
+- 问题必须针对这个词的歧义、他要拿它做什么，或者他此刻卡住的位置。
+- 不要问「你想了解多深」「你的基础如何」「要几页」这类空话，这些由界面处理。
+- 每个问题给 2-3 个候选答案，每条不超过 14 字，要具体、彼此不同。
+- 如果这个问题本身没有歧义、直接讲即可，返回 {"questions":[]}。
+"""
+
+
+def handle_clarify(b):
+    """返回 1-2 个针对性问题。模型不可用时返回空数组，前端据此直接生成。"""
+    q = str(b.get("question") or "").strip()[:300]
+    if not q:
+        return 400, {"error": "question required"}
+    try:
+        raw = call_pi(q, system=CLARIFY_SYS, timeout=25)
+        data = extract_json(raw)
+    except Exception as e:
+        sys.stderr.write("[clarify-skip] %s\n" % err_brief(e))
+        return 200, {"ok": True, "questions": [], "degraded": True}
+    out = []
+    for it in (data.get("questions") or [])[:2]:
+        if not isinstance(it, dict):
+            continue
+        text = str(it.get("q") or "").strip()[:80]
+        opts = [str(x).strip()[:20] for x in (it.get("options") or []) if str(x).strip()][:3]
+        if text:
+            out.append({"q": text, "options": opts})
+    return 200, {"ok": True, "questions": out}
+
+
+def compose_answers(question, answers):
+    """把学生补答拼进提问。answers 为空时原样返回。"""
+    lines = []
+    for a in (answers or [])[:3]:
+        if not isinstance(a, dict):
+            continue
+        qq, aa = str(a.get("q") or "").strip()[:80], str(a.get("a") or "").strip()[:200]
+        if qq and aa:
+            lines.append("- 问：" + qq + "　答：" + aa)
+    if not lines:
+        return question
+    return question + "\n\n【学生补充，按这个讲】\n" + "\n".join(lines)
+
+
 # ---------------- 结构与校验 ----------------
 def extract_json(text):
     m = re.search(r"```json\s*(\{.*?\})\s*```", text, re.S)
@@ -3214,7 +3264,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path not in ("/api/ask", "/api/review", "/api/mynote", "/api/expand",
+        if u.path not in ("/api/ask", "/api/clarify", "/api/review", "/api/mynote", "/api/expand",
                           "/api/settings", "/api/schedule", "/api/sweep", "/api/tags",
                           "/api/edit", "/api/rollback", "/api/notes/export",
                           "/api/backfill-tags", "/api/restyle", "/api/topic/meta", "/api/backup", "/api/delete", "/api/restore", "/api/purge", "/api/doubt", "/api/doubt/auto", "/api/doubt/update", "/api/course", "/api/course/learn",
@@ -3232,6 +3282,8 @@ class H(BaseHTTPRequestHandler):
             return self._out(403, {"error": "forbidden_origin",
                                    "message": "跨站请求被拒绝"})
         b = self._body()
+        if u.path == "/api/clarify":
+            return self._out(*handle_clarify(b))
         if u.path == "/api/review":
             return self._out(*handle_review(b))
         if u.path == "/api/mynote":
@@ -3355,9 +3407,11 @@ class H(BaseHTTPRequestHandler):
                                    "turns": rec.get("turns") or [],
                                    "quality": rec.get("quality"),
                                    "elapsed": round(time.time() - t0, 1)})
+        answers = b.get("answers") if isinstance(b.get("answers"), list) else []
+        q_for_model = compose_answers(q, answers)
         try:
             with _PI_GATE:
-                spec, warns, attempts = ask_model(q)
+                spec, warns, attempts = ask_model(q_for_model)
         except subprocess.TimeoutExpired:
             sys.stderr.write("[pi-timeout] %s\n" % q[:60])
             return self._out(200, {"error": "timeout", "message": "模型超时了，换个小一点的问题试试"})
@@ -3366,6 +3420,14 @@ class H(BaseHTTPRequestHandler):
             return self._out(200, {"error": "upstream_unavailable",
                                    "message": "模型两次都没给出可用的 JSON"})
         tid = save_topic(spec, q)
+        if answers:
+            try:
+                rec0 = load_topic(tid) or {}
+                rec0["clarify"] = [{"q": str(a.get("q"))[:80], "a": str(a.get("a"))[:200]}
+                                   for a in answers[:3] if isinstance(a, dict) and a.get("a")]
+                write_rec(rec0)
+            except Exception as e:
+                sys.stderr.write("[clarify-save-fail] %s\n" % err_brief(e))
         for u in (spec.get("unsure") or [])[:3]:
             try:
                 add_doubt(tid, (u.get("text") or "") if isinstance(u, dict) else str(u),

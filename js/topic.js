@@ -423,16 +423,70 @@ export async function open(id){
   syncPanels();
 }
 
+// 开讲前先问一两句：问题由模型针对这条提问现生成，用完即弃
+async function clarifyThen(q){
+  S.busy = true; syncPanels();
+  let qs = [];
+  try{
+    const r = await fetch("/api/clarify", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({question: q})});
+    const d = await r.json();
+    qs = (d && d.questions) || [];
+  }catch(e){}
+  S.busy = false; syncPanels();
+  if(!qs.length){ return ask({question: q, skip: true}); }
+  openClarify(q, qs);
+}
+
+function openClarify(q, qs){
+  const blocks = qs.map((item, i) =>
+    '<div class="clq">'
+    + '<div class="clt">' + esc(item.q) + '</div>'
+    + ((item.options && item.options.length)
+        ? '<div class="clopts">' + item.options.map(o =>
+            '<button class="clchip" data-i="' + i + '" data-v="' + esc(o) + '">' + esc(o) + '</button>'
+          ).join("") + '</div>'
+        : '')
+    + '<input class="clinput" data-i="' + i + '" placeholder="也可以自己写一句">'
+    + '</div>').join("");
+  openModal("开讲前，先确认一下",
+    '<div class="ref" style="margin-bottom:12px">问题：' + esc(q) + '</div>' + blocks, "");
+  const foot = $("#modalFoot"); foot.innerHTML = "";
+  const skip = document.createElement("button");
+  skip.className = "btn"; skip.textContent = "别问了，直接画";
+  skip.onclick = () => { closeModal(); ask({question: q, skip: true}); };
+  const go = document.createElement("button");
+  go.className = "btn primary"; go.textContent = "开始画";
+  go.onclick = () => {
+    const answers = [];
+    document.querySelectorAll("#modal .clq").forEach((el, i) => {
+      const inp = el.querySelector(".clinput");
+      const v = ((inp && inp.value) || "").trim();
+      if(v) answers.push({q: qs[i].q, a: v});
+    });
+    closeModal();
+    ask({question: q, answers: answers});
+  };
+  foot.appendChild(skip); foot.appendChild(go);
+  document.querySelectorAll("#modal .clchip").forEach(c => c.onclick = () => {
+    c.parentNode.querySelectorAll(".clchip").forEach(x => x.classList.remove("on"));
+    c.classList.add("on");
+    const inp = document.querySelector('#modal .clinput[data-i="' + c.dataset.i + '"]');
+    if(inp) inp.value = c.dataset.v;
+  });
+}
+
 export async function ask(opts){
   const q = String(((opts && opts.question) || ($("#q") && $("#q").value) || "")).trim();
   if(!q || S.busy) return;
+  if(!(opts && (opts.answers || opts.skip))) { clarifyThen(q); return; }
   S.busy = true; syncPanels();
   const btn = $("#go");
   btn.disabled = true; btn.innerHTML = '<span class="spin"></span> 画图中…';
   $("#warn").textContent = "要现想现画，通常 20-60 秒。";
   try{
     const r = await fetch("/api/ask", {method:"POST", headers:{"Content-Type":"application/json"},
-      body: JSON.stringify({question: q, mode: "new"})});
+      body: JSON.stringify({question: q, mode: "new", answers: (opts && opts.answers) || []})});
     const d = await r.json();
     if(d.error){ $("#warn").textContent = d.message || "失败了，再试一次"; return; }
     $("#warn").textContent = (d.warnings && d.warnings.length)

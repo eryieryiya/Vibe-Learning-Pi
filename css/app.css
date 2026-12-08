@@ -778,3 +778,15 @@ aside::-webkit-scrollbar-track,#items::-webkit-scrollbar-track,.explain::-webkit
   .askbar{flex-direction:column}
   .askbar .btn{height:44px}
 }
+
+/* ---------- 开讲前的补充提问 ---------- */
+.clq{margin:0 0 14px}
+.clt{font-size:14px;font-weight:600;margin-bottom:8px;line-height:1.5}
+.clopts{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.clchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 13px;
+  font:inherit;font-size:12.5px;color:var(--ink);cursor:pointer}
+.clchip:hover{border-color:var(--accent)}
+.clchip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.clinput{width:100%;height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;
+  padding:0 12px;font:inherit;font-size:13.5px;color:var(--ink)}
+.clinput:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
