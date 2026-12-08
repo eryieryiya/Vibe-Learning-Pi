@@ -2,7 +2,7 @@
 import { $, apiGet, apiPost, closeModal, esc, openModal } from "./core.js";
 import { S } from "./state.js";
 import { MASTERY_TXT, TONE, anchor, chartBlock, itemHTML, layout, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
-import { startQuiz } from "./quiz.js";
+import { setFooter, startQuiz } from "./quiz.js";
 import { ask, clearFu, deleteTopic, editStep, open, showEdits } from "./topic.js";
 
 export function applyQuality(id, quality){
@@ -720,10 +720,32 @@ function conceptTone(c){
 export async function openConcept(cid){
   const d = await (await fetch("/api/concept/" + encodeURIComponent(cid))).json();
   const c = d.concept || {};
-  if(c.topicId){ return open(c.topicId); }
+  const tp = d.topic || {};
+  const hasContent = !!(c.topicId && tp.spec);
+  if(c.topicId && !tp.spec){
+    // 内容被删了，卡还留着：给两个出口，别让它变成点开就 404 的死框
+    openModal("这张卡的内容不见了",
+      '<div class="ref">《' + esc(c.name || "") + '》指向的内容已经不在了。</div>'
+      + '<div class="placeholder-note" style="margin-top:10px">可以重新生成，也可以把这张卡删掉。</div>', "");
+    setFooter([
+      ["删掉这张卡", async () => {
+        await fetch("/api/concept/delete", {method: "POST",
+          headers: {"Content-Type": "application/json"}, body: JSON.stringify({id: cid})});
+        closeModal(); renderHome();
+      }],
+      ["重新生成", () => {
+        closeModal();
+        const q = $("#q"); if(q) q.value = c.name || "";
+        ask();
+      }]
+    ]);
+    return;
+  }
+  if(hasContent){ return open(c.topicId); }
   openModal("这张卡还没有内容",
     '<div class="ref">概念：' + esc(c.name || "") + '</div>'
     + '<div class="placeholder-note" style="margin-top:10px">它的图还没生成。可以把它当成一个待填的坑，也可以先删掉。</div>', "");
+  setFooter([["知道了", closeModal]]);
 }
 
 export function mapSvg(cs){

@@ -1047,6 +1047,10 @@ def list_concepts():
             c = json.load(open(os.path.join(CONCEPTS_DIR, fn), encoding="utf-8"))
         except Exception:
             continue
+        # 内容已被删掉的卡不进地图，避免出现点开就 404 的死框
+        tid = c.get("topicId")
+        if tid and not os.path.isfile(topic_path(tid)):
+            continue
         out.append({"id": c.get("id"), "name": c.get("name"),
                     "oneLine": c.get("oneLine") or "",
                     "topicId": c.get("topicId"),
@@ -1125,6 +1129,19 @@ def handle_concept_link(b):
                         "origin": str(b.get("origin") or "manual")})
     save_concept(ca)
     return 200, {"ok": True, "concept": ca}
+
+
+def handle_concept_delete(b):
+    cid = str(b.get("id") or "")
+    c = load_concept(cid)
+    if not c:
+        return 404, {"error": "no such concept"}
+    try:
+        os.remove(concept_path(cid))
+    except Exception as e:
+        sys.stderr.write("[concept-del] %s\n" % err_brief(e))
+        return 500, {"error": "删除失败"}
+    return 200, {"ok": True}
 
 
 def handle_concept_unlink(b):
@@ -1319,6 +1336,14 @@ def handle_delete(b):
     except Exception as e:
         sys.stderr.write("[delete] %s\n" % err_brief(e))
         return 500, {"error": "删除失败"}
+
+    # 概念卡一并删掉：卡是这篇内容的入口，留着会变成点开就 404 的死框
+    try:
+        c = concept_of_topic(tid)
+        if c:
+            os.remove(concept_path(c["id"]))
+    except Exception as e:
+        sys.stderr.write("[delete-concept] %s\n" % err_brief(e))
 
     # 课程里指向它的节点置空，避免点进去 404
     try:
@@ -3404,7 +3429,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path not in ("/api/ask", "/api/clarify", "/api/concept/link", "/api/concept/unlink", "/api/review", "/api/mynote", "/api/expand",
+        if u.path not in ("/api/ask", "/api/clarify", "/api/concept/link", "/api/concept/unlink", "/api/concept/delete", "/api/review", "/api/mynote", "/api/expand",
                           "/api/settings", "/api/schedule", "/api/sweep", "/api/tags",
                           "/api/edit", "/api/rollback", "/api/notes/export",
                           "/api/backfill-tags", "/api/restyle", "/api/topic/meta", "/api/backup", "/api/delete", "/api/restore", "/api/purge", "/api/doubt", "/api/doubt/auto", "/api/doubt/update", "/api/course", "/api/course/learn",
@@ -3424,6 +3449,8 @@ class H(BaseHTTPRequestHandler):
         b = self._body()
         if u.path == "/api/concept/link":
             return self._out(*handle_concept_link(b))
+        if u.path == "/api/concept/delete":
+            return self._out(*handle_concept_delete(b))
         if u.path == "/api/concept/unlink":
             return self._out(*handle_concept_unlink(b))
         if u.path == "/api/clarify":

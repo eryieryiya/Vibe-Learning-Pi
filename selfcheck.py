@@ -770,8 +770,31 @@ def t_concepts():
     check("能删概念边", code3 == 200 and out3["removed"] == 1 and not S.load_concept(cid)["links"], out3)
 
 
+def t_concept_cleanup():
+    spec = _mk_spec(detail="压力差产生浮力，排开液体的重量等于浮力。")
+    tid = S.save_topic(spec, "浮力是怎么来的")
+    cid = S.create_concept_from_topic(tid, spec, "浮力是怎么来的")
+    check("删除前卡还在", bool(S.load_concept(cid)))
+    code, _ = S.handle_delete({"id": tid})
+    check("删话题成功", code == 200, code)
+    check("删话题后卡一并消失", S.load_concept(cid) is None, cid)
+    check("删不存在的卡返回 404", S.handle_concept_delete({"id": "cnotexist"})[0] == 404)
+
+
+def t_concept_orphan():
+    # 手动写一张指向不存在话题的卡，列表不应把它放出来
+    import json as _json, os as _os
+    cid = "corphan0001"
+    rec = {"id": cid, "name": "孤儿卡", "oneLine": "", "topicId": "20990101-000000-nope",
+           "links": [], "systems": [], "status": {"total": 0}}
+    S.save_concept(rec)
+    names = [x["name"] for x in S.list_concepts()]
+    check("孤儿卡不进列表", "孤儿卡" not in names, names)
+    _os.remove(S.concept_path(cid))
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts, t_concept_cleanup, t_concept_orphan):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)
