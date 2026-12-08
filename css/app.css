@@ -778,11 +778,3 @@ aside::-webkit-scrollbar-track,#items::-webkit-scrollbar-track,.explain::-webkit
   .askbar{flex-direction:column}
   .askbar .btn{height:44px}
 }
-
-/* ---------- 生成前：读者三问 ---------- */
-.audlabel{font-size:12px;color:var(--muted);margin:12px 0 7px;letter-spacing:.3px}
-.audrow{display:flex;flex-wrap:wrap;gap:8px}
-.audchip{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;
-  font:inherit;font-size:13px;color:var(--ink);cursor:pointer;transition:border-color .12s,background .12s}
-.audchip:hover{border-color:var(--accent)}
-.audchip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:600}
