@@ -3,7 +3,7 @@ import { $ } from "./core.js";
 import { S } from "./state.js";
 import { render, renderLoop, svgMarkup, syncPanels } from "./render.js";
 import { ask, editStep, exportLongPng, fileName, followUp, saveHref, setFocus, svgToPng } from "./topic.js";
-import { closeCmdk, loadList, openCmdk, renderHome } from "./views.js";
+import { closeCmdk, loadList, openCmdk, renderHome, showReview, showSettingsPage, showSystems } from "./views.js";
 import { tourStart } from "./tour.js";
 // app.js · 主程序（拆分第一阶段：基础件与向导已移出）
 
@@ -106,13 +106,13 @@ document.querySelectorAll(".rail [data-view]").forEach(b => b.onclick = () => {
     }
     loadList();
   }else if(v === "courses"){
-    showCourses();
+    showSystems();
   }else if(v === "due"){
     const lay0 = document.querySelector(".layout");
     if(lay0) lay0.classList.remove("open");
-    S.cur = null; renderHome();
+    showReview();
   }else if(v === "more"){
-    openSettings();
+    showSettingsPage();
   }
 });
 

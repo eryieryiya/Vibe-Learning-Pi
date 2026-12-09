@@ -1,7 +1,7 @@
 // views.js · 界面：首页、列表、设置、看板
 import { $, apiGet, apiPost, closeModal, esc, openModal } from "./core.js";
 import { S } from "./state.js";
-import { MASTERY_TXT, TONE, anchor, chartBlock, itemHTML, layout, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
+import { MASTERY_TXT, TONE, anchor, chartBlock, fmtNext, itemHTML, layout, refreshDoubtBadge, render, renderLoop, syncPanels } from "./render.js";
 import { setFooter, startQuiz } from "./quiz.js";
 import { ask, clearFu, deleteTopic, editStep, open, showEdits } from "./topic.js";
 
@@ -707,6 +707,127 @@ export async function courseNodeClick(n){
 $("#courseBtn").onclick = showCourses;
 
 // ---------------- 闭环导航 / 首页 / 忙态 ----------------
+
+// ---------- 页面级视图：复习 / 体系 / 设置 ----------
+function renderPanel(title, sub, html){
+  S.cur = null;
+  document.body.classList.remove("home", "course", "focus");
+  document.body.classList.add("panel");
+  const bb = $("#backBtn"); if(bb) bb.style.display = "none";
+  const tb = $("#tabs"); if(tb) tb.style.display = "none";
+  const lb = $("#loopbar"); if(lb){ lb.innerHTML = ""; lb.style.display = "none"; }
+  $("#title").textContent = title;
+  $("#summary").textContent = sub || "";
+  $("#canvas").innerHTML = html;
+  const lay = document.querySelector(".layout");
+  if(lay) lay.classList.remove("open");
+}
+
+export async function showReview(){
+  const d = await (await fetch("/api/concepts")).json();
+  const now = Date.now() / 1000;
+  const cs = d.concepts || [];
+  const due = cs.filter(c => (c.status || {}).nextReviewAt && c.status.nextReviewAt <= now);
+  const soon = cs.filter(c => !(c.status || {}).nextReviewAt || c.status.nextReviewAt > now);
+  const card = (c, extra) => `<div class="rvcard" data-open="${esc(c.id)}">
+      <div class="rvt">${esc(c.name || "")}</div>
+      <div class="rvq">${esc(c.oneLine || "")}</div>
+      <div class="rvm">${extra}</div>
+    </div>`;
+  const body = due.length
+    ? `<div class="rvsec">到期 · ${due.length}</div><div class="rvgrid">${due.map(c => card(c, "该复习了")).join("")}</div>`
+    : `<div class="hintline">今天没有到期的概念。学过的会按间隔自己排到这里。</div>`;
+  const later = soon.length
+    ? `<div class="rvsec">还没到期 · ${soon.length}</div><div class="rvgrid">${soon.slice(0, 12).map(c => card(c, "下次 " + fmtNext((c.status || {}).nextReviewAt))).join("")}</div>`
+    : "";
+  renderPanel("今天要复习", due.length ? `${due.length} 个概念到期，先过一遍` : "没有到期的概念", body + later);
+  document.querySelectorAll("[data-open]").forEach(el => {
+    el.onclick = () => openConcept(el.getAttribute("data-open"));
+  });
+}
+
+export async function showSystems(){
+  const d = await (await fetch("/api/courses")).json();
+  const list = d.courses || [];
+  const cards = list.map(c => {
+    const pct = c.total ? Math.round(c.learned / c.total * 100) : 0;
+    return `<div class="sycard" data-cid="${esc(c.id)}">
+      <div class="syt">${esc(c.title)}</div>
+      <div class="syq">${esc(c.summary || "")}</div>
+      <div class="sybar"><i style="width:${pct}%"></i></div>
+      <div class="sym">已学 ${c.learned} / ${c.total}</div>
+    </div>`;
+  }).join("");
+  const body = (list.length ? `<div class="rvsec">我的体系 · ${list.length}</div><div class="rvgrid">${cards}</div>` : "")
+    + `<div class="rvsec">新建体系</div>
+       <div class="newform">
+         <input id="cTitle" placeholder="领域，例如 TCP/IP、免疫系统、微积分入门">
+         <input id="cGoal" placeholder="想达到什么（可不填），例如：能解释一次网页请求的全过程">
+         <button class="btn primary" id="cGo">生成体系</button>
+         <div class="hintline" id="cHint">生成 8–16 个概念与依赖关系，通常 20–40 秒。</div>
+       </div>`;
+  renderPanel("体系", "把一个领域拆成概念地图，按依赖顺序学", body);
+  document.querySelectorAll("[data-cid]").forEach(el => {
+    el.onclick = () => openCourse(el.getAttribute("data-cid"));
+  });
+  const go = $("#cGo");
+  if(go) go.onclick = async () => {
+    const title = ($("#cTitle").value || "").trim();
+    if(!title) return;
+    go.disabled = true; go.textContent = "设计中…";
+    $("#cHint").textContent = "模型正在拆骨架，20–40 秒。";
+    try{
+      const res = await fetch("/api/course", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({title, goal: ($("#cGoal").value || "").trim()})});
+      const j = await res.json();
+      if(j.error){ $("#cHint").textContent = j.message || "失败了，再试一次"; go.disabled = false; go.textContent = "生成体系"; return; }
+      await showSystems();
+    }catch(e){
+      $("#cHint").textContent = "网络或模型出错，再试一次";
+      go.disabled = false; go.textContent = "生成体系";
+    }
+  };
+}
+
+export async function showSettingsPage(){
+  const d = await (await fetch("/api/settings")).json();
+  const st = d.settings || {};
+  let html = '<div class="setwrap">' + PLAN_BLOCK(st);
+  SET_FIELDS.forEach(([title, fields]) => {
+    html += '<div class="setblock"><div class="setcap">' + esc(title) + '</div><div class="setgrid">';
+    fields.forEach(([path, label, type]) => {
+      const v = getPath(st, path);
+      html += '<label class="setrow"><span>' + esc(label) + '</span>';
+      if(type === "bool") html += '<input type="checkbox" data-p="' + path + '" data-t="bool"' + (v ? " checked" : "") + '>';
+      else if(type === "num") html += '<input type="number" value="' + esc(String(v ?? "")) + '" data-p="' + path + '" data-t="num">';
+      else html += '<input type="text" value="' + esc(String(v ?? "")) + '" data-p="' + path + '" data-t="str">';
+      html += '</label>';
+    });
+    html += '</div></div>';
+  });
+  html += '<div class="setacts"><button class="btn primary" id="saveSet2">保存</button>'
+        + '<span class="hintline" id="setMsg">改完立即生效，不用重启</span></div></div>';
+  renderPanel("设置", "这些是策略，不是事实：想改就改", html);
+  const save = $("#saveSet2");
+  if(save) save.onclick = async () => {
+    const patch = {};
+    document.querySelectorAll("#canvas [data-p]").forEach(el => {
+      const path = el.dataset.p;
+      let v;
+      if(el.dataset.t === "bool") v = el.checked;
+      else if(el.dataset.t === "num") v = el.value === "" ? null : Number(el.value);
+      else v = el.value;
+      setPath(patch, path, v);
+    });
+    const wd = [...document.querySelectorAll("#canvas [data-wd]")].filter(x => x.checked).map(x => x.dataset.wd).join(",");
+    setPath(patch, "plan.remindDays", wd || "1,2,3,4,5,6,7");
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(patch)});
+    const res = await r.json();
+    $("#setMsg").textContent = res.ok ? "已保存" : ("保存失败：" + (res.message || ""));
+  };
+}
+
 // ---------- 知识地图（v4）：一个概念一张卡 ----------
 function conceptTone(c){
   const st = c.status || {};
@@ -792,7 +913,9 @@ export function mapSvg(cs){
 export async function renderHome(){
   if(S.cur) return;
   const box = $("#canvas");
+  document.body.classList.remove("panel", "course", "focus");
   document.body.classList.add("home");
+  const tb = $("#tabs"); if(tb) tb.style.display = "none";
   $("#title").textContent = "今天从哪里开始";
   $("#summary").textContent = "一个概念一张卡，卡与卡连成体系。";
   const bb = $("#backBtn"); if(bb) bb.style.display = "none";
