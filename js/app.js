@@ -79,6 +79,52 @@ addEventListener("keydown", e=>{
   });
 })();
 
+
+// 左导航：地图 / 库 / 体系 / 复习 / 更多
+document.querySelectorAll(".rail [data-view]").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".rail [data-view]").forEach(x => x.classList.toggle("on", x === b));
+  const v = b.dataset.view;
+  if(v === "map"){
+    const lay0 = document.querySelector(".layout");
+    if(lay0){
+      lay0.classList.remove("open");
+      const a0 = lay0.querySelector("aside");
+      if(a0){ a0.style.display = "none"; a0.style.flex = "0 0 0"; a0.style.width = "0"; }
+    }
+    S.cur = null; renderHome();
+  }else if(v === "list"){
+    const lay = document.querySelector(".layout");
+    const on = !(lay && lay.classList.contains("open"));
+    if(lay){
+      lay.classList.toggle("open", on);
+      const ab = lay.querySelector("aside");
+      if(ab){
+        ab.style.display = on ? "flex" : "none";
+        ab.style.flex = on ? "0 0 296px" : "0 0 0";
+        ab.style.width = on ? "296px" : "0";
+      }
+    }
+    loadList();
+  }else if(v === "courses"){
+    showCourses();
+  }else if(v === "due"){
+    const lay0 = document.querySelector(".layout");
+    if(lay0) lay0.classList.remove("open");
+    S.cur = null; renderHome();
+  }else if(v === "more"){
+    openSettings();
+  }
+});
+
+// 概念页：图 / 讲解 两个分区
+document.querySelectorAll("#tabs .tab").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs .tab").forEach(x => x.classList.toggle("on", x === b));
+  document.body.dataset.tab = b.dataset.tab;
+});
+document.body.dataset.tab = "graph";
+const _aside0 = document.querySelector(".layout aside");
+if(_aside0) _aside0.style.display = "none";
+
 loadList();
 renderLoop();
 renderHome();

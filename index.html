@@ -13,6 +13,15 @@
 </head>
 <body>
 <div id="progressline"></div>
+<div class="app">
+<nav class="rail" id="rail">
+  <button class="railb on" data-view="map" title="地图">图</button>
+  <button class="railb" data-view="list" title="概念库">库</button>
+  <button class="railb" data-view="courses" title="体系">系</button>
+  <button class="railb" data-view="due" title="今天复习">复</button>
+  <button class="railb" data-view="more" title="更多">⋯</button>
+</nav>
+<div class="workspace">
 <header class="topbar">
   <div class="brand">
     <span class="mark"><svg viewBox="0 0 24 24"><path d="M4 7h7v7H4zM13 4h7v7h-7zM9 14h6v6H9z"/></svg></span>
@@ -34,7 +43,7 @@
 </header>
 
 
-<div class="layout">
+<div class="layout drawer">
   <aside>
     <div class="side-h"><span class="eyebrow">画新的</span><span class="hint">Ctrl+Enter</span></div>
     <div class="ask">
@@ -83,6 +92,10 @@
         <div class="sysline" id="sysline"></div>
       </div>
     </div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="graph">图</button>
+      <button class="tab" data-tab="explain">讲解</button>
+    </div>
     <div class="loopbar" id="loopbar"></div>
     <div class="work">
       <div class="left">
@@ -117,6 +130,8 @@
       </div>
     </div>
   </main>
+</div>
+</div>
 </div>
 
 <div class="cmdk" id="cmdk" aria-hidden="true">

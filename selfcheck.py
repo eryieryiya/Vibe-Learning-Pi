@@ -484,6 +484,8 @@ def t_robustness():
           os.path.getsize(css_path) if os.path.isfile(css_path) else "缺失")
     check("页面不再内联样式", "<style>" not in html)
     check("body 结构完整", html.count("<body>") == 1 and html.count("</body>") == 1)
+    check("div 标签配平", html.count("<div") == html.count("</div>"),
+          (html.count("<div"), html.count("</div>")))
     check("有内联 favicon", 'rel="icon"' in html)
 
     # 文风自检
