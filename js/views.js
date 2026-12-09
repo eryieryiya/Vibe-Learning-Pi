@@ -129,7 +129,7 @@ export function PLAN_BLOCK(st){
     <label class="set-row"><span>节奏</span>
       <select data-p="plan.mode" data-t="str">${opts}</select></label>
     <label class="set-row"><span>自定义间隔（天，逗号分隔）</span>
-      <input type="text" data-p="plan.custom" data-t="csv" value="${esc((p.custom || []).join(","))}"></label>
+      <input type="text" data-p="plan.custom" data-t="csv" value="${esc(Array.isArray(p.custom) ? p.custom.join(",") : String(p.custom || ""))}"></label>
     <label class="set-row"><span>到期提醒</span>
       <input type="checkbox" data-p="plan.remindOn" data-t="bool" ${p.remindOn !== false ? "checked" : ""}></label>
     <label class="set-row"><span>每天几点</span>
@@ -740,7 +740,17 @@ export async function showReview(){
   const later = soon.length
     ? `<div class="rvsec">还没到期 · ${soon.length}</div><div class="rvgrid">${soon.slice(0, 12).map(c => card(c, "下次 " + fmtNext((c.status || {}).nextReviewAt))).join("")}</div>`
     : "";
-  renderPanel("今天要复习", due.length ? `${due.length} 个概念到期，先过一遍` : "没有到期的概念", body + later);
+  const startBar = due.length
+    ? `<div class="rvstart"><button class="btn primary" id="rvGo">开始复习 · ${due.length}</button>
+         <span class="hintline">按到期顺序，一次过完</span></div>`
+    : "";
+  renderPanel("今天要复习", due.length ? `${due.length} 个概念到期，先过一遍` : "没有到期的概念", startBar + body + later);
+  const rv = $("#rvGo");
+  if(rv) rv.onclick = () => {
+    const first = due[0];
+    if(first && first.topicId) startQuiz(first.topicId);
+    else openConcept(first.id);
+  };
   document.querySelectorAll("[data-open]").forEach(el => {
     el.onclick = () => openConcept(el.getAttribute("data-open"));
   });
@@ -806,6 +816,7 @@ export async function showSettingsPage(){
     html += '</div></div>';
   });
   html += '<div class="setacts"><button class="btn primary" id="saveSet2">保存</button>'
+        + '<button class="btn" id="resetSet2">恢复默认</button>'
         + '<span class="hintline" id="setMsg">改完立即生效，不用重启</span></div></div>';
   renderPanel("设置", "这些是策略，不是事实：想改就改", html);
   const save = $("#saveSet2");
@@ -815,6 +826,7 @@ export async function showSettingsPage(){
       const path = el.dataset.p;
       let v;
       if(el.dataset.t === "bool") v = el.checked;
+      else if(el.dataset.t === "csv") v = el.value.split(/[,，\s]+/).filter(Boolean).map(Number).filter(n => n > 0);
       else if(el.dataset.t === "num") v = el.value === "" ? null : Number(el.value);
       else v = el.value;
       setPath(patch, path, v);
@@ -825,6 +837,14 @@ export async function showSettingsPage(){
       body: JSON.stringify(patch)});
     const res = await r.json();
     $("#setMsg").textContent = res.ok ? "已保存" : ("保存失败：" + (res.message || ""));
+  };
+  const reset = $("#resetSet2");
+  if(reset) reset.onclick = async () => {
+    const cur = await (await fetch("/api/settings")).json();
+    const r = await fetch("/api/settings", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify(cur.defaults || {})});
+    const res = await r.json();
+    if(res.ok){ showSettingsPage(); $("#setMsg") && ($("#setMsg").textContent = "已恢复默认"); }
   };
 }
 
@@ -879,8 +899,19 @@ export function mapSvg(cs){
     steps: []
   };
   const {pos, W, H} = layout(spec);
+  // 按内容裁剪画布：节点少时不要留一大片空白
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  Object.values(pos).forEach(p => {
+    x0 = Math.min(x0, p.cx - p.w / 2); y0 = Math.min(y0, p.cy - p.h / 2);
+    x1 = Math.max(x1, p.cx + p.w / 2); y1 = Math.max(y1, p.cy + p.h / 2);
+  });
+  const pad2 = 40;
+  const vx = Math.max(0, x0 - pad2), vy = Math.max(0, y0 - pad2);
+  const vw = Math.min(W - vx, (x1 - x0) + pad2 * 2), vh = Math.min(H - vy, (y1 - y0) + pad2 * 2);
   const out = [];
-  out.push('<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="max-width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">');
+  const drawW = Math.round(Math.min(Math.max(vw * 1.55, 420), 1080));
+  out.push('<svg viewBox="' + vx.toFixed(0) + ' ' + vy.toFixed(0) + ' ' + vw.toFixed(0) + ' ' + vh.toFixed(0) +
+           '" width="' + drawW + '" style="max-width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">');
   out.push('<defs><marker id="mArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b9b2a6"/></marker></defs>');
   spec.edges.forEach(e => {
     const a = pos[e.from], b = pos[e.to];
@@ -898,11 +929,11 @@ export function mapSvg(cs){
     out.push('<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + p.w + '" height="' + p.h +
              '" rx="10" fill="' + tone.fill + '" stroke="' + tone.stroke + '" stroke-width="1.6"/>');
     out.push('<text x="' + p.cx.toFixed(1) + '" y="' + (p.h > 50 ? p.cy - 4 : p.cy + 5).toFixed(1) +
-             '" text-anchor="middle" font-size="13.5" fill="' + tone.ink + '">' + esc(c.name || "") + '</text>');
+             '" text-anchor="middle" font-size="12" font-weight="600" fill="' + tone.ink + '">' + esc(c.name || "") + '</text>');
     if(c.oneLine && p.h > 50){
       out.push('<text x="' + p.cx.toFixed(1) + '" y="' + (p.cy + 14).toFixed(1) +
-               '" text-anchor="middle" font-size="10.5" fill="' + tone.ink + '" opacity="0.72">' +
-               esc(String(c.oneLine).slice(0, 16)) + '</text>');
+               '" text-anchor="middle" font-size="9.5" fill="' + tone.ink + '" opacity="0.75">' +
+               esc(String(c.oneLine).length > 18 ? String(c.oneLine).slice(0, 18) + "…" : String(c.oneLine)) + '</text>');
     }
     out.push('</g>');
   });
@@ -959,8 +990,16 @@ export async function renderHome(){
     : "";
 
   const body = cs.length
-    ? `<div class="mapwrap">${mapSvg(cs)}</div>`
-    : `<div class="hintline">地图还是空的。写下第一个问题，它会变成这张图上的第一个框。</div>`;
+    ? `<div class="maphead"><b>${cs.length}</b> 个概念 · 点击展开</div><div class="mapwrap">${mapSvg(cs)}</div>`
+    : `<div class="mapempty">
+         <div class="me-t">地图还是空的</div>
+         <div class="me-d">写下第一个问题，它会变成这张图上的第一个框。之后的每个问题，都可以挂到它旁边。</div>
+         <div class="me-chips">
+           <button class="mechip" data-example="为什么冰是滑的">为什么冰是滑的</button>
+           <button class="mechip" data-example="什么是熵">什么是熵</button>
+           <button class="mechip" data-example="TCP 三次握手为什么是三次">TCP 三次握手</button>
+         </div>
+       </div>`;
 
   const meta = `<div class="hmeta">
        <span><b>${cs.length}</b> 个概念</span>
@@ -980,6 +1019,9 @@ export async function renderHome(){
   };
   if(q) q.addEventListener("keydown", e => { if(e.key === "Enter"){ e.preventDefault(); go(); } });
   const gb = box.querySelector("#homeGo"); if(gb) gb.onclick = go;
+  box.querySelectorAll(".mechip").forEach(c => c.onclick = () => {
+    if(q){ q.value = c.dataset.example; q.focus(); }
+  });
   const nb = box.querySelector("#nextGo"); if(nb && next) nb.onclick = next.run;
   box.querySelectorAll("[data-concept]").forEach(el => {
     el.onclick = () => openConcept(el.getAttribute("data-concept"));
