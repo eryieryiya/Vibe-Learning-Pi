@@ -793,8 +793,28 @@ def t_concept_orphan():
     _os.remove(S.concept_path(cid))
 
 
+def t_course_concept():
+    cid = "20260101-000000-test"
+    S.save_course({"id": cid, "title": "测试体系", "createdAt": 0,
+                   "nodes": [{"id": "n1", "label": "测试概念", "plain": "一句话", "deps": []}],
+                   "edges": []})
+    orig = S.ask_model
+    S.ask_model = lambda q: (_mk_spec(detail="这是讲清楚的一段话，先说现象，再说原因。"), [], 1)
+    try:
+        code, out = S.handle_course_learn({"courseId": cid, "nodeId": "n1"})
+    finally:
+        S.ask_model = orig
+    check("课程节点能生成", code == 200 and out.get("created") is True, out.get("error"))
+    tid = out.get("topicId")
+    concept = S.concept_of_topic(tid)
+    check("课程生成也会建卡", bool(concept), concept and concept.get("id"))
+    check("卡挂在体系上", bool(concept) and concept.get("systems") == [cid], concept and concept.get("systems"))
+    code2, out2 = S.handle_course_learn({"courseId": cid, "nodeId": "n1"})
+    check("再点一次不重复生成", code2 == 200 and out2.get("created") is False, out2.get("created"))
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts, t_concept_cleanup, t_concept_orphan):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts, t_concept_cleanup, t_concept_orphan, t_course_concept):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)

@@ -1912,6 +1912,9 @@ def handle_course_get(cid):
     return 200, {"course": course_view(c)}
 
 
+_COURSE_GEN_LOCK = set()
+
+
 def handle_course_learn(b):
     """没学过就生成一个话题并回链；学过直接返回。"""
     c = load_course(str(b.get("courseId") or ""))
@@ -1924,6 +1927,10 @@ def handle_course_learn(b):
     if node.get("topicId") and load_topic(node["topicId"]):
         return 200, {"ok": True, "topicId": node["topicId"], "created": False,
                      "spec": (load_topic(node["topicId"]) or {}).get("spec")}
+    lock_key = c["id"] + ":" + nid
+    if lock_key in _COURSE_GEN_LOCK:
+        return 409, {"error": "busy", "message": "这个节点正在生成，等一下"}
+    _COURSE_GEN_LOCK.add(lock_key)
 
     pre = [x["label"] for x in c["nodes"] if x["id"] in (node.get("deps") or [])]
     post = [x["label"] for x in c["nodes"] if nid in (x.get("deps") or [])]
@@ -1936,8 +1943,13 @@ def handle_course_learn(b):
         q += "它为后面的%s打基础。" % "、".join(post[:3])
     q += "请讲清它解决什么问题、依赖前置的什么、怎么用。"
 
-    with _PI_GATE:
-        spec, warns, attempts = ask_model(q[:300])
+    try:
+        with _PI_GATE:
+            spec, warns, attempts = ask_model(q[:300])
+    except Exception as e:
+        _COURSE_GEN_LOCK.discard(lock_key)
+        sys.stderr.write("[course-gen-fail] %s\n" % err_brief(e))
+        return 200, {"error": "upstream_unavailable", "message": "模型没给出可用结果，重试一次"}
     tid = save_topic(spec, q[:300])
     for u in (spec.get("unsure") or [])[:3]:
         try:
@@ -1947,6 +1959,16 @@ def handle_course_learn(b):
             pass
     node["topicId"] = tid
     save_course(c)
+    try:
+        cid = create_concept_from_topic(tid, spec, q[:300])
+        card = load_concept(cid)
+        if card is not None:
+            card["systems"] = [c["id"]]
+            save_concept(card)
+        _COURSE_GEN_LOCK.discard(lock_key)
+    except Exception as e:
+        sys.stderr.write("[course-concept-fail] %s\n" % err_brief(e))
+        _COURSE_GEN_LOCK.discard(lock_key)
     rec = load_topic(tid) or {}
     rec["course"] = {"id": c["id"], "node": nid, "title": c["title"]}
     write_rec(rec)
