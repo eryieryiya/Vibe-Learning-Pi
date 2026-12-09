@@ -795,6 +795,7 @@ export async function renderHome(){
   document.body.classList.add("home");
   $("#title").textContent = "今天从哪里开始";
   $("#summary").textContent = "一个概念一张卡，卡与卡连成体系。";
+  const bb = $("#backBtn"); if(bb) bb.style.display = "none";
   box.innerHTML = '<div class="empty">正在看看地图…</div>';
 
   let due = [], courses = [], stats = {}, cs = [];

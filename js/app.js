@@ -125,6 +125,9 @@ document.body.dataset.tab = "graph";
 const _aside0 = document.querySelector(".layout aside");
 if(_aside0) _aside0.style.display = "none";
 
+const backBtn = $("#backBtn");
+if(backBtn) backBtn.onclick = () => { S.cur = null; renderHome(); };
+
 loadList();
 renderLoop();
 renderHome();

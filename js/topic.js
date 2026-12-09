@@ -417,6 +417,7 @@ export async function open(id){
   document.body.classList.remove("focus");
   applyQuality(S.cur.id, S.cur.quality);
   renderLoop();
+  const bb = $("#backBtn"); if(bb) bb.style.display = "inline-flex";
   document.body.dataset.tab = "graph";
   document.querySelectorAll("#tabs .tab").forEach((b, i) => b.classList.toggle("on", i === 0));
   refreshDoubtBadge();
