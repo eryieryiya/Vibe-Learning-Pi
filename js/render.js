@@ -132,7 +132,31 @@ export function render(){
   let ord = 0;
   steps.forEach(st => toArr(st.focus).forEach(id => { if(firstSeen[id] === undefined) firstSeen[id] = ++ord; }));
 
-  let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img">'
+  // 只框住本页可见的节点，图才撑得开、字才够大
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  Object.entries(pos).forEach(([id, p]) => {
+    if(!visible.has(id)) return;
+    bx0 = Math.min(bx0, p.cx - p.w / 2); by0 = Math.min(by0, p.cy - p.h / 2);
+    bx1 = Math.max(bx1, p.cx + p.w / 2); by1 = Math.max(by1, p.cy + p.h / 2);
+  });
+  if(!isFinite(bx0)){ bx0 = 0; by0 = 0; bx1 = W; by1 = H; }
+  const PAD = 42;
+  let vx = Math.max(0, bx0 - PAD), vy = Math.max(0, by0 - PAD);
+  let vw = Math.min(W - vx, (bx1 - bx0) + PAD * 2), vh = Math.min(H - vy, (by1 - by0) + PAD * 2);
+  // 别放太大：字太小看不清，字太大会像玩具
+  const MINW = 720, MINH = 420;
+  if(vw < MINW){
+    const cx0 = vx + vw / 2;
+    vx = Math.max(0, Math.min(W - MINW, cx0 - MINW / 2));
+    vw = Math.min(MINW, W);
+  }
+  if(vh < MINH){
+    const cy0 = vy + vh / 2;
+    vy = Math.max(0, Math.min(H - MINH, cy0 - MINH / 2));
+    vh = Math.min(MINH, H);
+  }
+
+  let s = '<svg viewBox="' + vx.toFixed(0) + ' ' + vy.toFixed(0) + ' ' + vw.toFixed(0) + ' ' + vh.toFixed(0) + '" xmlns="http://www.w3.org/2000/svg" role="img">'
     + '<defs>'
     + '<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse">'
     + '<path d="M0,0 L10,5 L0,10 z" fill="#a99f94"/></marker>'

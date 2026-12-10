@@ -974,3 +974,23 @@ body.panel .stage{background:transparent;border:0;box-shadow:none;padding:0}
 .nc-wait{color:var(--muted-2)}
 .nc-fail{color:#b4462f}
 .lnk{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:12.5px;text-decoration:underline;padding:0 2px}
+
+/* ================= 图与讲解同屏，不再分 tab ================= */
+.tabs{display:none!important}
+body[data-tab] .work{grid-template-columns:minmax(0,1fr) 420px;gap:18px;align-items:start}
+body[data-tab="graph"] .explain{display:block!important}
+body[data-tab="explain"] .left{display:block!important}
+body[data-tab="explain"] .work{grid-template-columns:minmax(0,1fr) 420px!important;max-width:none!important}
+body[data-tab="explain"] .explain{max-width:none!important}
+body[data-tab] .explain{position:sticky;top:10px;max-height:calc(100vh - 190px);overflow:auto}
+@media (max-width:1120px){
+  body[data-tab] .work{grid-template-columns:1fr}
+  body[data-tab] .explain{position:static;max-height:none;margin-top:14px}
+}
+
+/* 讲解栏更好读 */
+.explain .ex-cap{font-size:15px;font-weight:650;line-height:1.5;margin-bottom:10px}
+.explain .ex-body{font-size:14px;line-height:1.9}
+.explain .ex-points{font-size:13.5px;line-height:1.8}
+.stage{min-height:520px;display:flex;align-items:center;justify-content:center}
+.stage svg{max-width:100%;height:auto}
