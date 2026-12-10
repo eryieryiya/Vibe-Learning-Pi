@@ -10,6 +10,8 @@ Vibe-Pi：问一句，AI 边讲边画。
 """
 import os, re, sys, json, time, uuid, shutil, subprocess, threading, urllib.parse, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import fsrs
 import sys as _sys
 if _sys.stderr is None:  # pythonw 无控制台，所有日志写入会炸
     _sys.stderr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'stderr.log'), 'a', encoding='utf-8')
@@ -184,6 +186,8 @@ DEFAULT_SETTINGS = {
         "firstInterval": {"wrong": 1, "partial": 3, "good": 7},   # 三种表现各自第一次间隔（天）
         "growth": {"partial": 1.2, "good": "ease"},               # 2 分每次乘多少；3 分用难度系数
         "ease": {"start": 2.5, "min": 1.3, "stepPenalty": 0.3, "stepPartial": 0.15},
+        "algorithm": "fsrs",                                      # fsrs | sm2
+        "retention": 0.9,                                         # FSRS 目标记住概率
         "maxInterval": 60,                                        # 间隔上限（天）
     },
     "grading": {"enabled": True, "model": CFG["grade_model"],
@@ -3029,9 +3033,24 @@ def handle_review(b):
         avg = (sum(scores) / float(len(scores))) if scores else 1.0
         avg_score = 3 if avg >= 2.5 else (2 if avg >= 1.5 else 1)
         st["_reviewCount"] = max(0, rnd - 1)          # 本次之前的完整轮数
-        days, ef_now = next_interval(avg_score, prev, ef, st)
+        algo = str((st.get("review") or {}).get("algorithm") or "fsrs")
+        if algo == "fsrs":
+            prev_state = rec.get("fsrs") if isinstance(rec.get("fsrs"), dict) else {}
+            last = float(prev_state.get("last") or 0)
+            elapsed = ((time.time() - last) / 86400.0) if last else 0.0
+            days, fstate, r_now = fsrs.schedule(
+                prev_state, avg_score + 1, elapsed,
+                retention=float(st["review"].get("retention") or 0.9),
+                max_days=int(st["review"].get("maxInterval") or 365))
+            fstate["last"] = time.time()
+            rec["fsrs"] = fstate
+            policy_extra = {"algorithm": "fsrs", "stability": fstate["s"],
+                            "difficulty": fstate["d"], "retrievability": r_now}
+        else:
+            days, ef_now = next_interval(avg_score, prev, ef, st)
+            policy_extra = {"algorithm": "sm2"}
         rec["ease"] = ef_now
-        rec["policy"] = {"days": days, "ease": ef_now, "rubric": RUBRIC,
+        rec["policy"] = {"days": days, "ease": ef_now, "rubric": RUBRIC, **policy_extra,
                          "round": rnd, "avg": round(avg, 2), "avgScore": avg_score,
                          "answers": len(scores)}
         rec["intervalDays"] = days

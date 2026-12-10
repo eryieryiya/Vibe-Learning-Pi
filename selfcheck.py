@@ -20,6 +20,17 @@ def check(name, cond, detail=""):
     print(("  ok   " if cond else "  FAIL ") + name + (("  <- " + str(detail)) if (detail and not cond) else ""))
 
 
+
+def _set_algo(name):
+    """临时切换排期算法，返回原值。老的 SM-2 用例要用它锁住策略。"""
+    st = S.load_settings()
+    old = (st.get("review") or {}).get("algorithm")
+    st.setdefault("review", {})["algorithm"] = name
+    S.save_settings(st)
+    return old
+
+
+
 def t_extract():
     print("[1] JSON 抽取")
     fenced = '废话\n```json\n{"title":"x"}\n```\n更多废话'
@@ -217,6 +228,7 @@ def t_notes_and_review():
                                     {"caption": "小结二", "focus": ["b"], "detail": "这里讲结果。",
                                      "points": ["要点C"]}],
                           "quiz": [{"q": "为什么会这样？", "a": "因为甲导致了乙。"}]})
+    _old_algo = _set_algo("sm2")
     tid = S.save_topic(spec, "测笔记")
     rec = S.load_topic(tid)
     md = S.to_markdown(rec)
@@ -240,6 +252,7 @@ def t_notes_and_review():
     check("「没想起来」回到 1 天", r["intervalDays"] == 1)
     check("复盘次数被记录", len(r["reviews"]) == 4)
     check("非法分数被拒", S.handle_review({"id": tid, "score": 9})[0] == 400)
+    _set_algo(_old_algo or "fsrs")
     S.handle_review({"id": tid, "score": 3})
     S.handle_review({"id": tid, "score": 3})
     S.handle_review({"id": tid, "score": 3})
@@ -301,7 +314,8 @@ def t_grading():
     finally:
         S.call_pi = orig
 
-    # 记录：自动分 → 覆盖
+    # 记录：自动分 → 覆盖（这段断言的是 SM-2 的系数换算，锁住算法）
+    _old_algo2 = _set_algo("sm2")
     spec = _mk_spec()
     tid = S.save_topic(spec, "测评分")
     S.call_pi = lambda *a, **k: "```json\n" + json.dumps({"score": 1, "verdict": "错", "missing": ["机制"]}) + "\n```"
@@ -652,6 +666,7 @@ def t_topic_boundary():
 
 def t_round_schedule():
     print("[17] 轮末按均分排期")
+    _old_algo3 = _set_algo("sm2")
     spec = _mk_spec(quiz=[{"q": "一？", "a": "答一"}, {"q": "二？", "a": "答二"}, {"q": "三？", "a": "答三"}])
     tid = S.save_topic(spec, "轮末排期")
     code, o1 = S.handle_review({"id": tid, "qIndex": 0, "selfScore": 1})
@@ -669,6 +684,7 @@ def t_round_schedule():
           o3.get("intervalDays") == exp_days and o3["policy"]["avgScore"] == 2,
           (o3.get("intervalDays"), exp_days, o3.get("policy")))
     rec = S.load_topic(tid)
+    _set_algo(_old_algo3 or "fsrs")
     check("均分被记下来", abs(float(rec["policy"]["avg"]) - 2.33) < 0.02, rec.get("policy"))
     check("轮次推进到 2", int(rec.get("round") or 0) == 2, rec.get("round"))
     check("三题都记在同一轮", all(int(r.get("round") or 0) == 1 for r in rec["reviews"]),
@@ -815,8 +831,49 @@ def t_course_concept():
     check("再点一次不重复生成", code2 == 200 and out2.get("created") is False, out2.get("created"))
 
 
+def t_fsrs():
+    print("[21] FSRS 调度")
+    _set_algo("fsrs")
+    import fsrs as F
+    check("r=0.9 时间隔等于稳定度", F.interval_for(0.9, 10) == 10, F.interval_for(0.9, 10))
+    check("要记得更牢就提前复习", F.interval_for(0.95, 10) < F.interval_for(0.9, 10),
+          (F.interval_for(0.95, 10), F.interval_for(0.9, 10)))
+    check("忘得越多间隔越短", F.interval_for(0.8, 10) > F.interval_for(0.9, 10), F.interval_for(0.8, 10))
+    check("retrievability 随时间下降", F.retrievability(1, 10) > F.retrievability(20, 10),
+          (F.retrievability(1, 10), F.retrievability(20, 10)))
+
+    st = {}
+    iv = {}
+    for g, name in ((2, "hard"), (3, "good"), (4, "easy")):
+        s1, _ = F.review({}, g, 0)
+        iv[name] = F.interval_for(0.9, s1["s"])
+    check("首次评分 easy > good > hard", iv["easy"] > iv["good"] > iv["hard"], iv)
+
+    s3, _ = F.review({}, 3, 0)
+    s4, _ = F.review(s3, 3, 3)
+    check("复习成功稳定度上升", s4["s"] > s3["s"], (s3["s"], s4["s"]))
+    s5, _ = F.review(s4, 1, 10)
+    check("遗忘后稳定度下降", s5["s"] < s4["s"], (s4["s"], s5["s"]))
+    check("遗忘会被计数", s5.get("lapses") == 1, s5)
+
+    # 与话题记录打通
+    spec, _ = S.validate({"title": "FSRS 测试", "summary": "一句话",
+        "nodes": [{"id": "a", "label": "甲", "rank": 0}, {"id": "b", "label": "乙", "rank": 1}],
+        "edges": [{"from": "a", "to": "b", "label": "导致"}],
+        "steps": [{"caption": "第一页", "focus": ["a"], "detail": "甲导致乙，先看甲。", "points": ["甲"]}],
+        "quiz": [{"q": "谁导致谁？", "a": "甲导致乙"}]})
+    tid = S.save_topic(spec, "FSRS 测试")
+    code, out = S.handle_review({"id": tid, "qIndex": 0, "selfScore": 3})
+    rec = S.load_topic(tid)
+    check("评分后写入 fsrs 状态", isinstance(rec.get("fsrs"), dict) and rec["fsrs"].get("s") > 0, rec.get("fsrs"))
+    check("policy 记了算法名", (rec.get("policy") or {}).get("algorithm") == "fsrs", rec.get("policy"))
+    check("间隔不小于一天", int(rec.get("intervalDays") or 0) >= 1, rec.get("intervalDays"))
+    os.remove(S.topic_path(tid))
+
+
+
 if __name__ == "__main__":
-    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts, t_concept_cleanup, t_concept_orphan, t_course_concept):
+    for fn in (t_extract, t_validate_repairs, t_validate_hard_fail, t_roundtrip, t_gates, t_http_gates, t_retry, t_frontend_syntax, t_notes_and_review, t_grading, t_quality, t_settings, t_robustness, t_followup_patch, t_notes_export, t_topic_boundary, t_round_schedule, t_style_pages, t_clarify, t_concepts, t_concept_cleanup, t_concept_orphan, t_course_concept, t_fsrs):
         fn()
     print("\n%d passed, %d failed" % (len(PASS), len(FAIL)))
     sys.exit(1 if FAIL else 0)
