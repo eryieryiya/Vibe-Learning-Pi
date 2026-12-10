@@ -757,6 +757,31 @@ async function openCourseNode(node){
   }
   if(busyNodes.has(node.id)) return;          // 同一节点不重复提交
   busyNodes.add(node.id);
+
+  // 先在图上落一张占位卡：虚线边 + 计时，别让人对着静止的画面等
+  const mark = (on) => {
+    const cn = ((S.cur && S.cur.spec && S.cur.spec.nodes) || []).find(x => x.id === node.id);
+    if(!cn) return;
+    cn.pending = on;
+    if(!on){ cn.plain = node.plain || ""; render(); }
+  };
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const cn = ((S.cur && S.cur.spec && S.cur.spec.nodes) || []).find(x => x.id === node.id);
+    if(!cn) return;
+    cn.pending = true;
+    cn.plain = "生成中 " + Math.round((Date.now() - t0) / 1000) + "s";
+    render();
+  }, 1000);
+  mark(true);
+  if(S.cur){ const cn0 = S.cur.spec.nodes.find(x => x.id === node.id); if(cn0) cn0.plain = "生成中 0s"; render(); }
+  const sumEl = $("#summary");
+  const sumTxt = sumEl ? sumEl.textContent : "";
+  if(sumEl) sumEl.textContent = "正在生成「" + node.label + "」…大约 40 秒，图上的框会先亮着";
+  const stopTick = () => {
+    clearInterval(tick); mark(false);
+    if(sumEl) sumEl.textContent = sumTxt;
+  };
   $("#exbody").innerHTML = '<span class="placeholder-note">正在为「' + esc(node.label) + '」生成讲解，约 30–60 秒…</span>';
   try{
     const res = await fetch("/api/course/learn", {method:"POST", headers:{"Content-Type":"application/json"},
@@ -765,15 +790,17 @@ async function openCourseNode(node){
     if(res.status === 409){                     // 已经有人在生成，等它落地
       $("#exbody").innerHTML = '<span class="placeholder-note">这一节正在生成，生成完会自动打开…</span>';
       const tid = await waitCourseNode(S.courseCur.id, node.id);
+      stopTick();
       if(tid){ $("#prev").style.display = ""; $("#next").style.display = ""; S.courseCur = null; await open(tid); }
       else { $("#exbody").innerHTML = '<span class="placeholder-note">等了 3 分钟还没好，稍后再点一次。</span>'; }
       return;
     }
-    if(!j.ok){ $("#exbody").innerHTML = '<span class="placeholder-note">生成失败：' + esc(j.message || "") + '</span>'; return; }
+    if(!j.ok){ stopTick(); $("#exbody").innerHTML = '<span class="placeholder-note">生成失败：' + esc(j.message || "") + '</span>'; return; }
     $("#prev").style.display = ""; $("#next").style.display = "";
     S.courseCur = null;
     await open(j.topicId);
   }catch(e){
+    stopTick();
     $("#exbody").innerHTML = '<span class="placeholder-note">网络错误，再试一次。</span>';
   }finally{
     busyNodes.delete(node.id);

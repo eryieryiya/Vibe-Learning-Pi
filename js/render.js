@@ -14,7 +14,8 @@ export const TONE = {
   fresh: {fill:"#eef4fb", stroke:"#3f6ea8", ink:"#2c4d78"},
   weak:  {fill:"#fdeeee", stroke:"#b23b3b", ink:"#8f2c2c"},
   learning:{fill:"#fdf3e7", stroke:"#b6653a", ink:"#8a4a26"},
-  mastered:{fill:"#eef6f4", stroke:"#2f6f61", ink:"#1f4f45"}
+  mastered:{fill:"#eef6f4", stroke:"#2f6f61", ink:"#1f4f45"},
+  pending:{fill:"#fbf8ef", stroke:"#c2a24a", ink:"#7a6420"}
 };
 
 
@@ -270,12 +271,13 @@ export function render(){
 
   spec.nodes.forEach(n => {
     if(!visible.has(n.id)) return;
-    const p = pos[n.id], t = TONE[n.tone] || TONE.main;
+    const p = pos[n.id], t = n.pending ? TONE.pending : (TONE[n.tone] || TONE.main);
     const hot = current.has(n.id);
     const x = p.cx - p.w/2, y = p.cy - p.h/2;
     s += '<g data-node="' + esc(n.id) + '" style="opacity:' + (hot ? 1 : 0.42) + '">'
       + '<rect x="' + x + '" y="' + y + '" width="' + p.w + '" height="' + p.h + '" rx="12"'
-      + ' fill="' + t.fill + '" stroke="' + t.stroke + '" stroke-width="' + (hot ? 2 : 1) + '"/>';
+      + ' fill="' + t.fill + '" stroke="' + t.stroke + '" stroke-width="' + (hot ? 2 : 1) + '"'
+      + (n.pending ? ' stroke-dasharray="6 4"' : '') + '/>';
     if(hot && firstSeen[n.id] !== undefined){
       s += '<circle cx="' + (x + 6) + '" cy="' + (y + 7) + '" r="9.5" fill="' + t.stroke + '"/>'
         + '<text x="' + (x + 6) + '" y="' + (y + 11) + '" text-anchor="middle"'
