@@ -414,6 +414,7 @@ export async function open(id){
   render(); renderTurns(); loadList();
   document.body.classList.remove("course");
   document.body.classList.remove("home");
+  document.body.classList.add("topic");
   document.body.classList.remove("focus");
   applyQuality(S.cur.id, S.cur.quality);
   renderLoop();

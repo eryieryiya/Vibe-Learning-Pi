@@ -696,6 +696,7 @@ export async function openCourse(cid){
   };
   S.step = 0; S.allMode = true; S.turnFocus = null;
   document.body.classList.add("course");
+  document.body.classList.remove("topic");
   document.body.classList.remove("home");
   $("#title").textContent = course.title;
   $("#summary").textContent = (course.summary || "") + "（学 " + course.learned + " / " + course.total + "）";
@@ -776,6 +777,7 @@ function renderPanel(title, sub, html){
   S.cur = null;
   document.body.classList.remove("home", "course", "focus");
   document.body.classList.add("panel");
+  document.body.classList.remove("topic");
   const bb = $("#backBtn"); if(bb) bb.style.display = "none";
   const tb = $("#tabs"); if(tb) tb.style.display = "none";
   const lb = $("#loopbar"); if(lb){ lb.innerHTML = ""; lb.style.display = "none"; }
@@ -1009,6 +1011,7 @@ export async function renderHome(){
   const box = $("#canvas");
   document.body.classList.remove("panel", "course", "focus");
   document.body.classList.add("home");
+  document.body.classList.remove("topic");
   const tb = $("#tabs"); if(tb) tb.style.display = "none";
   $("#title").textContent = "今天从哪里开始";
   $("#summary").textContent = "一个概念一张卡，卡与卡连成体系。";
