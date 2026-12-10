@@ -841,6 +841,77 @@ def ask_model(question):
         return soften_style(spec), warn, 2
 
 
+
+# ---------------- 图上节点的定义与角色 ----------------
+NODE_SYS = """你在给一张讲解图上的某个节点写注释。读者刚点开这个方框，想知道两件事。
+
+只输出 JSON：{"define": "它是什么，一句话，不要同义反复", "role": "它在这张图里承担什么角色"}
+
+写法：
+- define 60-110 字，先给一句能独立看懂的解释，再补一个具体例子或数量级。
+- role 60-110 字，说清它由谁引出、又推出什么；如果删掉它，这段推理会断在哪。
+- 不要复述图的排版，不要写「本图展示了」这类话。
+"""
+
+
+def _as_list(v):
+    if isinstance(v, list):
+        return [str(x) for x in v]
+    if isinstance(v, str):
+        return [v]
+    return []
+
+
+def handle_node_note(b):
+    """返回单个节点的定义与在图中的角色；结果缓存在节点里。"""
+    rec = load_topic(str(b.get("id") or ""))
+    if not rec:
+        return 404, {"error": "no such topic"}
+    nid = str(b.get("nodeId") or "")
+    spec = rec.get("spec") or {}
+    node = next((n for n in (spec.get("nodes") or []) if n.get("id") == nid), None)
+    if not node:
+        return 404, {"error": "no such node"}
+    if isinstance(node.get("note"), dict) and node["note"].get("define"):
+        return 200, {"ok": True, "node": node, "cached": True}
+
+    labels = {n["id"]: n.get("label") for n in spec.get("nodes") or []}
+    ins = [labels.get(e.get("from"), "") + ("（" + e["label"] + "）" if e.get("label") else "")
+           for e in spec.get("edges") or [] if e.get("to") == nid]
+    outs = [labels.get(e.get("to"), "") + ("（" + e["label"] + "）" if e.get("label") else "")
+            for e in spec.get("edges") or [] if e.get("from") == nid]
+    page = next((i for i, st in enumerate(spec.get("steps") or []) if nid in _as_list(st.get("focus"))), None)
+    ctx = ""
+    if page is not None:
+        st = spec["steps"][page]
+        ctx = "\n它出现在第 %d 页，那一页的小结是：%s\n那一页的正文开头：%s" % (
+            page + 1, st.get("caption") or "", (st.get("detail") or "")[:220])
+
+    ask = ("这张图讲的是《%s》，一句话概括：%s。\n"
+           "现在要注释的节点是「%s」，图上给的大白话是「%s」。\n"
+           "它的上游：%s\n它的下游：%s%s") % (
+        spec.get("title") or "", spec.get("summary") or "",
+        node.get("label") or "", node.get("plain") or "",
+        "、".join([x for x in ins if x]) or "无（起点）",
+        "、".join([x for x in outs if x]) or "无（终点）", ctx)
+    try:
+        raw = call_pi(ask, system=NODE_SYS, timeout=45)
+        data = extract_json(raw)
+        define = str(data.get("define") or "").strip()[:400]
+        role = str(data.get("role") or "").strip()[:400]
+    except Exception as e:
+        sys.stderr.write("[node-note] %s\n" % err_brief(e))
+        return 200, {"ok": False, "message": "模型没给出可用结果，稍后再点一次"}
+    if not define:
+        return 200, {"ok": False, "message": "模型返回为空"}
+    node["note"] = {"define": define, "role": role, "at": time.time()}
+    try:
+        write_rec(rec)
+    except Exception as e:
+        sys.stderr.write("[node-note-save] %s\n" % err_brief(e))
+    return 200, {"ok": True, "node": node, "cached": False}
+
+
 # ---------------- 开讲前先问一两句 ----------------
 CLARIFY_SYS = """你是一位备课老师。学生提了一个问题，你要在开讲前确认一两件事，否则容易讲偏。
 
@@ -3451,7 +3522,7 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
-        if u.path not in ("/api/ask", "/api/clarify", "/api/concept/link", "/api/concept/unlink", "/api/concept/delete", "/api/review", "/api/mynote", "/api/expand",
+        if u.path not in ("/api/ask", "/api/clarify", "/api/node", "/api/concept/link", "/api/concept/unlink", "/api/concept/delete", "/api/review", "/api/mynote", "/api/expand",
                           "/api/settings", "/api/schedule", "/api/sweep", "/api/tags",
                           "/api/edit", "/api/rollback", "/api/notes/export",
                           "/api/backfill-tags", "/api/restyle", "/api/topic/meta", "/api/backup", "/api/delete", "/api/restore", "/api/purge", "/api/doubt", "/api/doubt/auto", "/api/doubt/update", "/api/course", "/api/course/learn",
@@ -3475,6 +3546,8 @@ class H(BaseHTTPRequestHandler):
             return self._out(*handle_concept_delete(b))
         if u.path == "/api/concept/unlink":
             return self._out(*handle_concept_unlink(b))
+        if u.path == "/api/node":
+            return self._out(*handle_node_note(b))
         if u.path == "/api/clarify":
             return self._out(*handle_clarify(b))
         if u.path == "/api/review":

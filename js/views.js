@@ -451,6 +451,53 @@ export async function runSearch(q){
 }
 
 // ---------- 概念跳转 ----------
+// 点开图上的一个节点：它是什么 + 它在这里起什么作用
+export async function openNodeCard(n){
+  const cur = S.cur;
+  if(!cur || !cur.spec) return;
+  const steps = cur.spec.steps || [];
+  const focusOf = s => Array.isArray(s.focus) ? s.focus : (s.focus ? [s.focus] : []);
+  const page = steps.findIndex(s => focusOf(s).includes(n.id));
+  const step = page >= 0 ? steps[page] : null;
+  const note = n.note || null;
+  const line = note ? esc(note.define) : '<span class="nc-wait">正在写这个节点的定义…</span>';
+  const role = note ? esc(note.role) : '<span class="nc-wait">…</span>';
+  openModal("「" + n.label + "」", `
+    <div class="nc-plain">${esc(n.plain || "")}</div>
+    <div class="nc-sec"><div class="nc-h">定义</div><div class="nc-body" id="ncDef">${line}</div></div>
+    <div class="nc-sec"><div class="nc-h">在这张图里的角色</div><div class="nc-body" id="ncRole">${role}</div></div>
+    <div class="nc-meta">${step ? "出现在第 " + (page + 1) + " 页 · " + esc(step.caption || "") : "在这张图里没有被单独讲到"}</div>`,
+    (step ? '<button class="btn" id="ncGo">跳到那页</button>' : "") + '<button class="btn primary" id="ncClose">好</button>');
+
+  const close = $("#ncClose"); if(close) close.onclick = closeModal;
+  const go = $("#ncGo");
+  if(go) go.onclick = () => { closeModal(); S.page = page; render(); };
+  if(note) return;
+
+  const fill = async () => {
+    try{
+      const res = await fetch("/api/node", {method:"POST", headers:{"Content-Type":"application/json"},
+        body: JSON.stringify({id: cur.id, nodeId: n.id})});
+      const d = await res.json();
+      if(d.ok && d.node && d.node.note){
+        n.note = d.node.note;
+        const a = $("#ncDef"), b = $("#ncRole");
+        if(a) a.textContent = n.note.define || "";
+        if(b) b.textContent = n.note.role || "";
+      }else{
+        const a = $("#ncDef");
+        if(a) a.innerHTML = '<span class="nc-fail">' + esc(d.message || "没写出来") + '</span> <button class="lnk" id="ncRetry">重试</button>';
+        const r = $("#ncRetry"); if(r) r.onclick = () => { if(a) a.innerHTML = '<span class="nc-wait">正在写…</span>'; fill(); };
+      }
+    }catch(e){
+      const a = $("#ncDef");
+      if(a) a.innerHTML = '<span class="nc-fail">网络不通</span> <button class="lnk" id="ncRetry">重试</button>';
+      const r = $("#ncRetry"); if(r) r.onclick = () => { if(a) a.innerHTML = '<span class="nc-wait">正在写…</span>'; fill(); };
+    }
+  };
+  fill();
+}
+
 export async function showTerm(label){
   const d = await (await fetch("/api/term/" + encodeURIComponent(label))).json();
   const list = (d.topics || []).map(t =>

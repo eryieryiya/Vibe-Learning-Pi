@@ -3,7 +3,7 @@ import { $, esc } from "./core.js";
 import { S } from "./state.js";
 import { openReschedule, startQuiz } from "./quiz.js";
 import { attachToCourse, detachFromCourse, editMeta, open, renderExplain, showNote } from "./topic.js";
-import { courseNodeClick, openCourse, showDoubts, showQuality, showTerm } from "./views.js";
+import { courseNodeClick, openCourse, openNodeCard, showDoubts, showQuality, showTerm } from "./views.js";
 
 export const TONE = {
   main:  {fill:"#eef6f4", stroke:"#2f6f61", ink:"#1f4f45"},
@@ -277,7 +277,7 @@ export function render(){
       const n = (spec.nodes || []).find(x => x.id === g.dataset.node);
       if(!n) return;
       if(S.cur.isCourse){ courseNodeClick(n); return; }
-      if(n.label) showTerm(n.label);
+      openNodeCard(n);
     });
   });
 }

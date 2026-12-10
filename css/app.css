@@ -962,3 +962,15 @@ body.panel .stage{background:transparent;border:0;box-shadow:none;padding:0}
 .railb:hover{background:var(--accent-soft);color:var(--accent)}
 .railb.on{box-shadow:0 6px 16px rgba(47,111,97,.25)}
 .maphead{margin:26px 0 12px}
+
+/* ================= 节点卡：定义 + 角色 ================= */
+.nc-plain{font-size:13.5px;color:#4d463d;line-height:1.7;padding:10px 13px;
+  background:var(--accent-soft);border-radius:10px;margin-bottom:16px}
+[data-theme="dark"] .nc-plain{color:#cfd6de;background:#232a31}
+.nc-sec{margin-bottom:15px}
+.nc-h{font-size:11px;letter-spacing:.7px;color:var(--muted);margin-bottom:6px}
+.nc-body{font-size:13.5px;line-height:1.85;color:var(--ink)}
+.nc-meta{font-size:11.5px;color:var(--muted-2);border-top:1px solid var(--line);padding-top:11px;margin-top:2px}
+.nc-wait{color:var(--muted-2)}
+.nc-fail{color:#b4462f}
+.lnk{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:12.5px;text-decoration:underline;padding:0 2px}
