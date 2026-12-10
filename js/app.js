@@ -132,4 +132,4 @@ loadList();
 renderLoop();
 renderHome();
 syncPanels();
-try{ if(!localStorage.getItem("vibe-tour-done")) setTimeout(tourStart, 900); }catch(e){}
+try{ if(!localStorage.getItem("vibe-tour-done")){ localStorage.setItem("vibe-tour-done", "1"); setTimeout(tourStart, 700); } }catch(e){}
