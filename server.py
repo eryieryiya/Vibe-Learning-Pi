@@ -68,6 +68,20 @@ STYLE_RULES = """
 """
 
 
+# ---------------- 语言规则（所有产出文本生效） ----------------
+LANG_RULES = """
+语言规则（违反即不合格）：
+1. 死物不能用活物的动词。图、表、数据、结构、系统、页面、卡片、节点、箭头、代码、算法、流程、文字，都不能“说、讲、告诉、想、要、负责、邀请、留给、带着、跳出来、跑”。
+   反例：这张图告诉你分层怎么来 / 数据想被拆开 / 节点负责记住父级。
+   正例：这张图表示分层的来源 / 目录这类数据需要拆分 / 节点记录父级的引用。
+   判断法：把主语换成石头，句子还成立吗；不成立就改写。
+2. 不用口语和网络腔。禁用：咱、别急、挺、其实吧、说白了、搞、弄、整、咋、啥、嘛、呀、呗、一点儿、你看、你懂的。
+3. 不用“得”字。需要“必须、需要、要”；“得先”写“必须先”；“得出”写“由此可知”。
+4. 不写感叹号；不用“不得不说”“值得注意的是”“让我们”。
+5. 主语优先给具体对象，不要用“我们”“大家”开头。
+"""
+
+
 SYSTEM = """你是一位边讲边画的老师。学生问一个概念，你要把它画成一张图，并分几页讲清楚。
 
 只输出一个 JSON 对象，放在 ```json 代码块里，不要有任何其他文字。结构：
@@ -135,7 +149,7 @@ SYSTEM = """你是一位边讲边画的老师。学生问一个概念，你要�
 12. quiz 出 3-4 道题，覆盖全篇而不是只考第一页；答案要能直接对照，不要"见上文"。
    问题要问机制（为什么/会怎样），不要问名词定义。
 
-""" + STYLE_RULES
+""" + LANG_RULES + STYLE_RULES
 
 
 # ---------------- 模型调用 ----------------
@@ -432,7 +446,7 @@ FOLLOWUP_SYSTEM = """学生已经看过一张讲解图，现在提出追问。�
 6. 如果追问超出这张图的范围（换了一个主题）：输出 {"outOfScope": true, "note": "为什么超出"}，别硬画。
 7. 如果新问题证明旧内容有错：用 updateSteps 改那一页，并在 reason 里写清依据；不要只在末尾追加"更正"。
 8. 正文同样允许 Markdown 与 $LaTeX$；图上的 label 里不许有公式。
-9. tone：main（核心）/ input（起因）/ output（结果）/ warn（易错点）。""" + "\n\n" + STYLE_RULES
+9. tone：main（核心）/ input（起因）/ output（结果）/ warn（易错点）。""" + LANG_RULES + "\n\n" + STYLE_RULES
 
 
 GRADE_SYSTEM = """你是评分员。判断学生对一道概念题的回答有没有说清机制。
@@ -565,7 +579,7 @@ REVISE_SYSTEM = """你是修订者。给你一节讲解的原文和审查意见�
 - 只输出被点名的页，其他页一个字都不要出现。
 - 篇幅保持 150-320 字，风格与原文一致。
 - 只修审查指出的问题，不顺手重写，不新增章节。
-- points 保持 2-4 条，每条不超过 20 字。""" + "\n\n" + STYLE_RULES
+- points 保持 2-4 条，每条不超过 20 字。""" + LANG_RULES + "\n\n" + STYLE_RULES
 
 BLOCKING = ("fact", "logic", "offtopic")
 
@@ -744,11 +758,33 @@ STYLE_WORDS = ("值得注意的是", "需要指出的是", "换句话说", "本�
 STYLE_DASHES = ("——", "—", "–")
 
 
+LIFELESS = ("图表", "图", "数据", "节点", "系统", "卡片", "代码", "算法", "流程", "文字")
+ALIVE_VERBS = ("告诉", "负责", "邀请", "留给", "带着", "说话", "想", "讲")
+
+
+def lang_lint(text):
+    """语言红线：死物拟人、口语词、得(děi)。返回 [(类型, 片段)]。"""
+    if not text:
+        return []
+    out = []
+    pat = "(?:%s)[^。；\n]{0,4}?(?:%s)" % ("|".join(LIFELESS), "|".join(ALIVE_VERBS))
+    for m in re.finditer(pat, text):
+        out.append(("死物拟人", m.group()[:24]))
+    for w in ("咱", "别急", "其实吧", "说白了", "搞定", "弄", "咋", "啥", "嘛", "呀", "呗", "一点儿", "你看", "你懂的"):
+        if w in text:
+            out.append(("口语", w))
+    for m in re.finditer(r"得(?=先|靠|用|看|想|要|学|做|加|改|拆|算|认|跑|写|讲|记|把)", text):
+        out.append(("得(děi)", m.group()))
+    for m in re.finditer(r"得(?!出|到|分|知|以|体|益|当|罪|失|手|了)", text):
+        out.append(("得字", m.group()))
+    return out
+
+
 def style_hits(text):
     """返回 [(类型, 命中片段)]。用来判断这段中文像不像模型写的。"""
     if not text:
         return []
-    hits = []
+    hits = list(lang_lint(text))
     for pat, label in STYLE_BANS:
         for m in re.finditer(pat, text):
             hits.append((label, m.group()[:26]))
@@ -789,7 +825,7 @@ STYLE_FIX_SYSTEM = """你是文字编辑。只改文风，不改事实、结构�
 删掉破折号、提示性冒号、路标词与黑话，三项排比砍到两项。
 字数与原来相当，保持 LaTeX 公式与 Markdown 原样。
 只输出一个 JSON 对象，放在 ```json 代码块里：{"details": ["改好的第 1 段", "改好的第 2 段"]}，
-条数与输入完全一致，不要输出别的解释。"""
+条数与输入完全一致，不要输出别的解释。""" + LANG_RULES
 
 
 def soften_style(spec):
@@ -802,7 +838,8 @@ def soften_style(spec):
     hits = spec_style_hits(spec)
     steps = spec.get("steps") or []
     hit_idx = [i for i, st in enumerate(steps) if step_style_hits(st)]
-    if len(hits) < 4 or not hit_idx:
+    must = any(h[0] in ("死物拟人", "得(děi)", "口语") for h in hits)
+    if (len(hits) < 4 and not must) or not hit_idx:
         spec["style"] = {"hits": len(hits), "items": [h[0] for h in hits][:6], "fixed": False,
                          "pages": hit_idx}
         return spec
@@ -851,7 +888,7 @@ NODE_SYS = """你在给一张讲解图上的某个节点写注释。读者刚点
 - define 60-110 字，先给一句能独立看懂的解释，再补一个具体例子或数量级。
 - role 60-110 字，说清它由谁引出、又推出什么；如果删掉它，这段推理会断在哪。
 - 不要复述图的排版，不要写「本图展示了」这类话。
-"""
+""" + LANG_RULES
 
 
 def _as_list(v):
@@ -1638,7 +1675,7 @@ DOUBT_RESOLVER = """你是核查员。给你一条「疑点」和它所在文章
 - accepted：确实存在学界分歧、教材写法不一，或现有材料不足以判断。answer 要写清分歧在哪、各自适用什么范围。
 - needs_user：这条取决于用户自己的目标或偏好（例如要不要学到实现细节），给出一句建议。
 - 拿不准就选 accepted，不要硬判成 resolved。
-- patch 只在确有必要修正时给，长度与原文相当，保持 LaTeX 与 Markdown 原样，不要动结构与分页。"""
+- patch 只在确有必要修正时给，长度与原文相当，保持 LaTeX 与 Markdown 原样，不要动结构与分页。""" + LANG_RULES
 
 
 def _doubt_context(rec, doubt):
@@ -1763,7 +1800,7 @@ COURSE_SYSTEM = """你是课程设计者。给定一个领域（可选学习目�
 2. deps 列出**直接前置概念**（学它之前应该先懂什么），可以为空数组。**必须无环**。
 3. 从基础到应用排列：id 顺序即建议学习顺序，前面的 id 尽量是后面的前置。
 4. label 用名词术语，不要动词短语；不要出现编号、括号解释。
-5. 覆盖这个领域的骨架即可，不要为了凑数加边角料。"""
+5. 覆盖这个领域的骨架即可，不要为了凑数加边角料。""" + LANG_RULES
 
 
 def course_path(cid):
