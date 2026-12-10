@@ -59,15 +59,19 @@ def port_open(host=HOST, port=PORT, timeout=0.6):
         s.close()
 
 
+# 显式绕开系统代理：健康检查打的是回环地址，走代理必挂
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
 def http_get(path, timeout=5):
-    with urllib.request.urlopen(BASE + path, timeout=timeout) as r:
+    with _OPENER.open(BASE + path, timeout=timeout) as r:
         return json.loads(r.read())
 
 
 def http_post(path, body, timeout=600):
     req = urllib.request.Request(BASE + path, data=json.dumps(body).encode(),
                                 headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _OPENER.open(req, timeout=timeout) as r:
         return json.loads(r.read())
 
 
