@@ -452,10 +452,13 @@ export async function runSearch(q){
 
 // ---------- 概念跳转 ----------
 // 点开图上的一个节点：它是什么 + 它在这里起什么作用
-export async function openNodeCard(n){
+export async function openNodeCard(n, opt){
+  opt = opt || {};
   const cur = S.cur;
-  if(!cur || !cur.spec) return;
-  const steps = cur.spec.steps || [];
+  const recId = opt.recId || (cur && cur.id);
+  if(!recId) return;
+  const spec = (cur && cur.spec) || null;
+  const steps = (spec && spec.steps) || [];
   const focusOf = s => Array.isArray(s.focus) ? s.focus : (s.focus ? [s.focus] : []);
   const page = steps.findIndex(s => focusOf(s).includes(n.id));
   const step = page >= 0 ? steps[page] : null;
@@ -467,9 +470,13 @@ export async function openNodeCard(n){
     <div class="nc-sec"><div class="nc-h">定义</div><div class="nc-body" id="ncDef">${line}</div></div>
     <div class="nc-sec"><div class="nc-h">在这张图里的角色</div><div class="nc-body" id="ncRole">${role}</div></div>
     <div class="nc-meta">${step ? "出现在第 " + (page + 1) + " 页 · " + esc(step.caption || "") : "在这张图里没有被单独讲到"}</div>`,
-    (step ? '<button class="btn" id="ncGo">跳到那页</button>' : "") + '<button class="btn primary" id="ncClose">好</button>');
+    (step ? '<button class="btn" id="ncGo">跳到那页</button>' : "")
+      + (opt.primary ? '<button class="btn primary" id="ncOpen">' + esc(opt.primary.label) + "</button>" : "")
+      + '<button class="btn' + (opt.primary ? "" : " primary") + '" id="ncClose">好</button>');
 
   const close = $("#ncClose"); if(close) close.onclick = closeModal;
+  const op = $("#ncOpen");
+  if(op && opt.primary) op.onclick = () => { closeModal(); opt.primary.onClick(); };
   const go = $("#ncGo");
   if(go) go.onclick = () => { closeModal(); S.page = page; render(); };
   if(note) return;
@@ -477,7 +484,7 @@ export async function openNodeCard(n){
   const fill = async () => {
     try{
       const res = await fetch("/api/node", {method:"POST", headers:{"Content-Type":"application/json"},
-        body: JSON.stringify({id: cur.id, nodeId: n.id})});
+        body: JSON.stringify({id: recId, nodeId: n.id})});
       const d = await res.json();
       if(d.ok && d.node && d.node.note){
         n.note = d.node.note;
@@ -728,6 +735,15 @@ export function renderCoursePanel(){
 export async function courseNodeClick(n){
   if(!S.courseCur) return;
   const node = S.courseCur.nodes.find(x => x.id === n.id) || n;
+  const courseId = S.courseCur.id;
+  openNodeCard(node, {recId: courseId, primary: {
+    label: node.topicId ? "打开这一节" : "生成这一节",
+    onClick: () => openCourseNode(node)
+  }});
+}
+
+async function openCourseNode(node){
+  if(!S.courseCur) return;
   if(node.topicId){
     const r = await fetch("/api/topic/" + encodeURIComponent(node.topicId));
     if(r.ok){

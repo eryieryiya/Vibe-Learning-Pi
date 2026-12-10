@@ -864,11 +864,19 @@ def _as_list(v):
 
 def handle_node_note(b):
     """返回单个节点的定义与在图中的角色；结果缓存在节点里。"""
-    rec = load_topic(str(b.get("id") or ""))
+    rid = str(b.get("id") or "")
+    rec = load_topic(rid)
+    is_course = False
+    if not rec:
+        rec = load_course(rid)
+        is_course = bool(rec)
     if not rec:
         return 404, {"error": "no such topic"}
     nid = str(b.get("nodeId") or "")
     spec = rec.get("spec") or {}
+    if not spec.get("nodes"):
+        spec = {"title": rec.get("title"), "summary": rec.get("goal") or rec.get("summary"),
+                "nodes": rec.get("nodes") or [], "edges": rec.get("edges") or [], "steps": []}
     node = next((n for n in (spec.get("nodes") or []) if n.get("id") == nid), None)
     if not node:
         return 404, {"error": "no such node"}
@@ -906,7 +914,10 @@ def handle_node_note(b):
         return 200, {"ok": False, "message": "模型返回为空"}
     node["note"] = {"define": define, "role": role, "at": time.time()}
     try:
-        write_rec(rec)
+        if is_course:
+            atomic_write_json(course_path(rid), rec)
+        else:
+            write_rec(rec)
     except Exception as e:
         sys.stderr.write("[node-note-save] %s\n" % err_brief(e))
     return 200, {"ok": True, "node": node, "cached": False}
