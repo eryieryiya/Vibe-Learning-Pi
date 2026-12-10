@@ -994,3 +994,48 @@ body[data-tab] .explain{position:sticky;top:10px;max-height:calc(100vh - 190px);
 .explain .ex-points{font-size:13.5px;line-height:1.8}
 .stage{min-height:520px;display:flex;align-items:center;justify-content:center}
 .stage svg{max-width:100%;height:auto}
+
+/* ================= 响应式：不再硬挤两栏 ================= */
+body[data-tab] .work{grid-template-columns:minmax(0,1fr) clamp(340px,29vw,460px)}
+body[data-tab] .explain{min-width:0;overflow-wrap:anywhere}
+body[data-tab] .left{min-width:0}
+.head{flex-wrap:wrap;row-gap:10px}
+.topbar{flex-wrap:nowrap;gap:12px}
+.topbar .cmdbar{min-width:160px;flex:1 1 auto;max-width:440px}
+.topbar .tacts{flex:none}
+.nav{flex-wrap:wrap;row-gap:8px}
+@media (max-width:1240px){
+  body[data-tab] .work{grid-template-columns:1fr}
+  body[data-tab] .explain{position:static;max-height:none;margin-top:16px}
+}
+@media (max-width:1000px){
+  .topbar{padding:0 14px 0 12px}
+  .brand b{display:none}
+}
+
+/* 图区居中、右栏留够行宽 */
+body[data-tab] .work{grid-template-columns:minmax(0,1fr) clamp(360px,30vw,450px)}
+.stage{display:flex;align-items:center;justify-content:center;padding:14px}
+.stage>svg, .stage #canvas>svg{margin:0 auto}
+#canvas{display:flex;align-items:center;justify-content:center;width:100%}
+
+/* 窄屏优先：最后声明，覆盖前面的两栏 */
+@media (max-width:1240px){
+  body[data-tab] .work{grid-template-columns:1fr!important}
+  body[data-tab] .explain{position:static;max-height:none;margin-top:16px;width:auto}
+  body[data-tab] .stage{min-height:380px}
+}
+
+/* 窄屏：先看图，紧接着看讲解，导出类按钮收起 */
+@media (max-width:1240px){
+  #svg,#png,#longpng,#zoomBtn{display:none!important}
+  .nav{gap:8px;padding-top:10px}
+  .nav .caption{flex:1 1 100%;margin-top:6px}
+  body[data-tab] .explain{margin-top:12px}
+}
+
+/* 窄屏图别占满整屏，给讲解留位置 */
+@media (max-width:1240px){
+  body[data-tab] .stage{min-height:0;padding:10px;align-items:flex-start}
+  body[data-tab] #canvas svg{max-height:46vh;width:auto;max-width:100%}
+}
