@@ -686,6 +686,7 @@ export async function openCourse(cid){
   S.courseCur = course;
   const nodes = course.nodes.map(n => ({
     id: n.id, label: n.label, plain: n.plain, rank: n.rank,
+    pending: !!n.generating,
     tone: n.mastery === "none" ? "none" : n.mastery === "new" ? "fresh" : n.mastery
   }));
   S.cur = {
@@ -737,6 +738,10 @@ export function renderCoursePanel(){
 export async function courseNodeClick(n){
   if(!S.courseCur) return;
   const node = S.courseCur.nodes.find(x => x.id === n.id) || n;
+  if(node.generating){
+    openNodeCard(node, {recId: S.courseCur.id, primary: {label: "还在生成…", onClick: () => {}}});
+    return;
+  }
   const courseId = S.courseCur.id;
   openNodeCard(node, {recId: courseId, primary: {
     label: node.topicId ? "打开这一节" : "生成这一节",
@@ -969,6 +974,7 @@ export async function showSettingsPage(){
 
 // ---------- 知识地图（v4）：一个概念一张卡 ----------
 function conceptTone(c){
+  if(c.generating) return "pending";
   const st = c.status || {};
   const now = Date.now() / 1000;
   if(!st.total) return "none";
@@ -977,11 +983,31 @@ function conceptTone(c){
   return "main";
 }
 
+// 正在生成的概念：每 4 秒看一次，好了就自动打开
+function pollConcept(cid, n){
+  n = n || 0;
+  if(n > 40) return;
+  setTimeout(async () => {
+    try{
+      const d = await (await fetch("/api/concept/" + encodeURIComponent(cid))).json();
+      const c = d.concept || {}, tp = d.topic || {};
+      if(!c.generating && !tp.generating && tp.spec){ openConcept(cid); return; }
+    }catch(e){}
+    pollConcept(cid, n + 1);
+  }, 4000);
+}
+
 export async function openConcept(cid){
   const d = await (await fetch("/api/concept/" + encodeURIComponent(cid))).json();
   const c = d.concept || {};
   const tp = d.topic || {};
   const hasContent = !!(c.topicId && tp.spec);
+  if(c.generating || (tp && tp.generating)){
+    renderPanel(c.name || "生成中", "这一节还在生成，完成后会自动打开",
+      '<div class="hintline">正在生成这一节，大约还要几十秒。页面会自动刷新，不用一直等在这里。</div>');
+    pollConcept(cid);
+    return;
+  }
   if(c.topicId && !tp.spec){
     // 内容被删了，卡还留着：给两个出口，别让它变成点开就 404 的死框
     openModal("这张卡的内容不见了",

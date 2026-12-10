@@ -1176,6 +1176,7 @@ def list_concepts():
                     "systems": c.get("systems") or [],
                     "links": c.get("links") or [],
                     "status": c.get("status") or {},
+                    "generating": bool(c.get("generating")),
                     "createdAt": c.get("createdAt", 0)})
     return out
 
@@ -1918,7 +1919,13 @@ def course_view(course):
     nodes = []
     for n in course.get("nodes") or []:
         st = node_mastery(n)
-        nodes.append(dict(n, mastery=st))
+        row = dict(n, mastery=st)
+        if n.get("topicId"):
+            tr = load_topic(n["topicId"]) or {}
+            if tr.get("generating"):
+                row["generating"] = True
+                row["mastery"] = "none"
+        nodes.append(row)
     learned = sum(1 for n in nodes if n["mastery"] != "none")
     # 建议下一步：自身未学、前置都已掌握或已学
     nxt = None
@@ -2064,14 +2071,71 @@ def handle_course_learn(b):
         q += "它为后面的%s打基础。" % "、".join(post[:3])
     q += "请讲清它解决什么问题、依赖前置的什么、怎么用。"
 
+    # 先落一张占位卡：切页面再回来也能看到这一节正在生成
+    stub_tid = None
+    stub_cid = None
+    stub_spec = {"title": node["label"], "summary": node.get("plain") or "正在生成…",
+                 "tags": [c["title"]], "nodes": [], "edges": [], "steps": [],
+                 "generating": True}
+    try:
+        stub_tid = save_topic(stub_spec, q[:300])
+        rec0 = load_topic(stub_tid) or {}
+        rec0["generating"] = True
+        rec0["course"] = {"id": c["id"], "node": nid, "title": c["title"]}
+        write_rec(rec0)
+        node["topicId"] = stub_tid
+        save_course(c)
+        stub_cid = create_concept_from_topic(stub_tid, stub_spec, q[:300])
+        card0 = load_concept(stub_cid) if stub_cid else None
+        if card0 is not None:
+            card0["systems"] = [c["id"]]
+            card0["generating"] = True
+            save_concept(card0)
+    except Exception as e:
+        sys.stderr.write("[course-stub-fail] %s\n" % err_brief(e))
+
+    def drop_stub():
+        """生成失败时把占位卡收回，别留一张空壳。"""
+        try:
+            if stub_cid:
+                fp = os.path.join(CONCEPTS_DIR, stub_cid + ".json")
+                if os.path.exists(fp):
+                    os.remove(fp)
+            if stub_tid:
+                fp2 = topic_path(stub_tid)
+                if os.path.exists(fp2):
+                    os.remove(fp2)
+            node["topicId"] = None
+            save_course(c)
+        except Exception as e:
+            sys.stderr.write("[course-stub-clean] %s\n" % err_brief(e))
+
     try:
         with _PI_GATE:
             spec, warns, attempts = ask_model(q[:300])
     except Exception as e:
         _COURSE_GEN_LOCK.pop(lock_key, None)
         sys.stderr.write("[course-gen-fail] %s\n" % err_brief(e))
+        drop_stub()
         return 200, {"error": "upstream_unavailable", "message": "模型没给出可用结果，重试一次"}
-    tid = save_topic(spec, q[:300])
+
+    if stub_tid:
+        rec = load_topic(stub_tid) or {}
+        rec["spec"] = spec
+        rec["generating"] = False
+        rec["updatedAt"] = time.time()
+        rec["course"] = {"id": c["id"], "node": nid, "title": c["title"]}
+        write_rec(rec)
+        tid = stub_tid
+        try:
+            if stub_cid:
+                fp = os.path.join(CONCEPTS_DIR, stub_cid + ".json")
+                if os.path.exists(fp):
+                    os.remove(fp)
+        except Exception:
+            pass
+    else:
+        tid = save_topic(spec, q[:300])
     for u in (spec.get("unsure") or [])[:3]:
         try:
             add_doubt(tid, (u.get("text") or "") if isinstance(u, dict) else str(u),
@@ -2085,6 +2149,7 @@ def handle_course_learn(b):
         card = load_concept(cid)
         if card is not None:
             card["systems"] = [c["id"]]
+            card.pop("generating", None)
             save_concept(card)
         _COURSE_GEN_LOCK.pop(lock_key, None)
     except Exception as e:
