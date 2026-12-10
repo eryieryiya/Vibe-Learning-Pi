@@ -1039,3 +1039,104 @@ body.topic #canvas{display:flex;align-items:center;justify-content:center;width:
   body.topic .stage{min-height:0;padding:10px;align-items:flex-start}
   body.topic #canvas svg{max-height:46vh;width:auto;max-width:100%}
 }
+
+/* ================= v12 单屏布局：整页不滚，只在需要的栏内滚 ================= */
+html,body{height:100%}
+body{overflow:hidden}
+.app{height:100vh;overflow:hidden;grid-template-columns:72px minmax(0,1fr)}
+.workspace{height:100vh;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:0}
+.topbar{flex:none}
+.head{flex:none;margin-bottom:10px}
+.loopbar:empty{display:none}
+.work{flex:1 1 auto;min-height:0;overflow:hidden;gap:16px;align-items:stretch}
+
+/* 概念页：图吃满剩余高度，讲解栏自己滚 */
+body.topic .work{grid-template-columns:minmax(0,1fr) clamp(360px,30vw,460px);overflow:hidden}
+body.topic .left{display:flex;flex-direction:column;min-height:0;gap:10px;overflow:hidden}
+body.topic .stage{flex:1 1 auto;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:12px}
+body.topic .stage svg,body.topic #canvas svg{max-height:100%;max-width:100%;width:auto;height:auto}
+body.topic .nav{flex:none;flex-wrap:wrap;row-gap:6px}
+body.topic .explain{height:100%;max-height:100%;overflow:auto;position:static}
+
+/* 首页：标题区 + 地图 + 统计，竖向吃满一屏 */
+body.home .work{grid-template-columns:1fr;overflow:hidden}
+body.home .left{min-height:0;overflow:hidden}
+body.home .stage{height:100%;min-height:0;padding:0;border:0;background:none;box-shadow:none;overflow:hidden}
+body.home #canvas{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden;gap:12px}
+body.home .hero{flex:none}
+body.home .mapwrap{flex:1 1 auto;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center}
+body.home .mapwrap svg{max-height:100%;height:auto;width:auto;max-width:100%}
+body.home .hmeta{flex:none;margin-top:0;padding-top:10px}
+body.home .mapempty{flex:none;margin:0;max-width:640px}
+
+/* 面板页：内容区自己滚 */
+body.panel .work{grid-template-columns:1fr;overflow:hidden}
+body.panel .left,body.panel #canvas{min-height:0;height:100%;overflow:auto}
+body.panel .stage{border:0;background:none;box-shadow:none;padding:0;overflow:visible}
+
+/* 窄屏：上下堆叠，页面仍不整页滚 */
+@media (max-width:1240px){
+  body.topic .work{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,0.9fr)}
+  body.topic .explain{margin-top:0}
+}
+@media (max-height:760px){
+  body.topic .stage svg,body.topic #canvas svg{max-height:100%}
+  .head h1{font-size:22px}
+}
+
+/* 首页再压 8px，确保 1440×900 不出滚动条 */
+body.home .head{margin-bottom:6px}
+body.home #canvas{gap:10px}
+body.home .hmeta{padding-top:8px;margin-top:0}
+body.home .hero .h1{font-size:30px}
+
+/* v13 修正：layout 是真正的容器，work 必须能缩 */
+.workspace{overflow:hidden}
+.layout{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.work{flex:1 1 auto;min-height:0;height:100%;overflow:hidden;align-items:stretch}
+body.topic .left,body.topic .explain{min-height:0}
+@media (max-width:1240px){
+  body.topic .work{grid-template-rows:minmax(0,1fr) minmax(0,1fr);overflow:hidden}
+  body.topic .explain{height:100%;overflow:auto}
+}
+
+/* v14 结构归位：aside + main，main 自己撑满并裁切 */
+.layout{display:flex;overflow:hidden;min-height:0}
+.layout>main{flex:1 1 auto;min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}
+.layout>main>.head,.layout>main>.tabs,.layout>main>.loopbar{flex:none}
+.layout>main>.work{flex:1 1 auto;min-height:0;height:auto;overflow:hidden}
+
+/* 首页：标题/地图/统计占满 main */
+body.home .work{grid-template-rows:minmax(0,1fr)}
+
+/* 堆叠模式：图固定 42vh，讲解吃剩余高度并内部滚动 */
+@media (max-width:1240px){
+  body.topic .work{grid-template-columns:1fr;grid-template-rows:auto minmax(0,1fr)}
+  body.topic .left{overflow:visible}
+  body.topic .stage{flex:none;height:42vh}
+  body.topic .explain{height:100%;overflow:auto}
+}
+@media (max-width:1240px) and (max-height:820px){
+  body.topic .stage{height:36vh}
+}
+
+/* v15：body 自带 8px 内边距，整页差这 8px */
+body{padding:0!important;margin:0!important}
+@media (max-width:1240px){
+  body.topic .stage{height:34vh}
+  body.topic .explain{min-height:160px}
+}
+
+/* v16 堆叠模式：翻页条压成一行，讲解多留 60px */
+@media (max-width:1240px){
+  body.topic .stage{height:30vh}
+  body.topic .nav{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding-top:6px;scrollbar-width:none}
+  body.topic .nav::-webkit-scrollbar{display:none}
+  body.topic .nav .caption{flex:0 0 auto;white-space:nowrap}
+  body.topic .nav .dots{display:none}
+}
+
+/* v17 面板页内部滚动 */
+body.panel .left{height:100%;min-height:0;display:flex;flex-direction:column}
+body.panel .stage{flex:1 1 auto;min-height:0;display:flex;align-items:stretch}
+body.panel #canvas{flex:1 1 auto;min-height:0;height:auto;overflow:auto;padding-right:6px}
