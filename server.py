@@ -2031,7 +2031,7 @@ def handle_course_get(cid):
     return 200, {"course": course_view(c)}
 
 
-_COURSE_GEN_LOCK = set()
+_COURSE_GEN_LOCK = {}   # key -> 开始时间，超过 5 分钟视为失效
 
 
 def handle_course_learn(b):
@@ -2047,9 +2047,11 @@ def handle_course_learn(b):
         return 200, {"ok": True, "topicId": node["topicId"], "created": False,
                      "spec": (load_topic(node["topicId"]) or {}).get("spec")}
     lock_key = c["id"] + ":" + nid
-    if lock_key in _COURSE_GEN_LOCK:
-        return 409, {"error": "busy", "message": "这个节点正在生成，等一下"}
-    _COURSE_GEN_LOCK.add(lock_key)
+    started = _COURSE_GEN_LOCK.get(lock_key)
+    if started and (time.time() - started) < 300:
+        return 409, {"error": "busy", "message": "这个节点正在生成，等它完成",
+                     "waitSec": int(300 - (time.time() - started))}
+    _COURSE_GEN_LOCK[lock_key] = time.time()
 
     pre = [x["label"] for x in c["nodes"] if x["id"] in (node.get("deps") or [])]
     post = [x["label"] for x in c["nodes"] if nid in (x.get("deps") or [])]
@@ -2066,7 +2068,7 @@ def handle_course_learn(b):
         with _PI_GATE:
             spec, warns, attempts = ask_model(q[:300])
     except Exception as e:
-        _COURSE_GEN_LOCK.discard(lock_key)
+        _COURSE_GEN_LOCK.pop(lock_key, None)
         sys.stderr.write("[course-gen-fail] %s\n" % err_brief(e))
         return 200, {"error": "upstream_unavailable", "message": "模型没给出可用结果，重试一次"}
     tid = save_topic(spec, q[:300])
@@ -2084,10 +2086,10 @@ def handle_course_learn(b):
         if card is not None:
             card["systems"] = [c["id"]]
             save_concept(card)
-        _COURSE_GEN_LOCK.discard(lock_key)
+        _COURSE_GEN_LOCK.pop(lock_key, None)
     except Exception as e:
         sys.stderr.write("[course-concept-fail] %s\n" % err_brief(e))
-        _COURSE_GEN_LOCK.discard(lock_key)
+        _COURSE_GEN_LOCK.pop(lock_key, None)
     rec = load_topic(tid) or {}
     rec["course"] = {"id": c["id"], "node": nid, "title": c["title"]}
     write_rec(rec)

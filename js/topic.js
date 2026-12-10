@@ -415,6 +415,8 @@ export async function open(id){
   document.body.classList.remove("course");
   document.body.classList.remove("home");
   document.body.classList.add("topic");
+  document.body.classList.remove("panel");
+  const nav3 = document.querySelector(".nav"); if(nav3) nav3.style.display = "";
   document.body.classList.remove("focus");
   applyQuality(S.cur.id, S.cur.quality);
   renderLoop();

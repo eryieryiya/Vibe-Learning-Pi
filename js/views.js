@@ -696,7 +696,8 @@ export async function openCourse(cid){
   };
   S.step = 0; S.allMode = true; S.turnFocus = null;
   document.body.classList.add("course");
-  document.body.classList.remove("topic");
+  document.body.classList.remove("topic", "panel");
+  const nav2 = document.querySelector(".nav"); if(nav2) nav2.style.display = "";
   document.body.classList.remove("home");
   $("#title").textContent = course.title;
   $("#summary").textContent = (course.summary || "") + "（学 " + course.learned + " / " + course.total + "）";
@@ -754,38 +755,64 @@ async function openCourseNode(node){
       return;
     }
   }
+  if(busyNodes.has(node.id)) return;          // 同一节点不重复提交
+  busyNodes.add(node.id);
   $("#exbody").innerHTML = '<span class="placeholder-note">正在为「' + esc(node.label) + '」生成讲解，约 30–60 秒…</span>';
   try{
     const res = await fetch("/api/course/learn", {method:"POST", headers:{"Content-Type":"application/json"},
       body: JSON.stringify({courseId: S.courseCur.id, nodeId: node.id})});
     const j = await res.json();
+    if(res.status === 409){                     // 已经有人在生成，等它落地
+      $("#exbody").innerHTML = '<span class="placeholder-note">这一节正在生成，生成完会自动打开…</span>';
+      const tid = await waitCourseNode(S.courseCur.id, node.id);
+      if(tid){ $("#prev").style.display = ""; $("#next").style.display = ""; S.courseCur = null; await open(tid); }
+      else { $("#exbody").innerHTML = '<span class="placeholder-note">等了 3 分钟还没好，稍后再点一次。</span>'; }
+      return;
+    }
     if(!j.ok){ $("#exbody").innerHTML = '<span class="placeholder-note">生成失败：' + esc(j.message || "") + '</span>'; return; }
     $("#prev").style.display = ""; $("#next").style.display = "";
     S.courseCur = null;
     await open(j.topicId);
   }catch(e){
     $("#exbody").innerHTML = '<span class="placeholder-note">网络错误，再试一次。</span>';
+  }finally{
+    busyNodes.delete(node.id);
   }
+}
+
+// 等在生成的那一节落地：每 4 秒查一次，最多 3 分钟
+async function waitCourseNode(courseId, nodeId){
+  for(let i = 0; i < 45; i++){
+    await new Promise(r => setTimeout(r, 4000));
+    try{
+      const c = await (await fetch("/api/course/" + encodeURIComponent(courseId))).json();
+      const n = (c.course && c.course.nodes || c.nodes || []).find(x => x.id === nodeId);
+      if(n && n.topicId) return n.topicId;
+    }catch(e){}
+  }
+  return null;
 }
 
 $("#courseBtn").onclick = showCourses;
 
 // ---------------- 闭环导航 / 首页 / 忙态 ----------------
 
+const busyNodes = new Set();
 // ---------- 页面级视图：复习 / 体系 / 设置 ----------
 function renderPanel(title, sub, html){
   S.cur = null;
-  document.body.classList.remove("home", "course", "focus");
+  document.body.classList.remove("topic", "home", "course", "focus");
   document.body.classList.add("panel");
-  document.body.classList.remove("topic");
+  const nav = document.querySelector(".nav"); if(nav) nav.style.display = "none";
+  const bad = $("#qbadge"); if(bad){ bad.style.display = "none"; bad.textContent = ""; }
+  const sl = $("#sysline"); if(sl) sl.innerHTML = "";
+  const lb = $("#loopbar"); if(lb){ lb.style.display = "none"; lb.innerHTML = ""; }
   const bb = $("#backBtn"); if(bb) bb.style.display = "none";
-  const tb = $("#tabs"); if(tb) tb.style.display = "none";
-  const lb = $("#loopbar"); if(lb){ lb.innerHTML = ""; lb.style.display = "none"; }
   $("#title").textContent = title;
   $("#summary").textContent = sub || "";
   $("#canvas").innerHTML = html;
-  const lay = document.querySelector(".layout");
-  if(lay) lay.classList.remove("open");
+  $("#canvas").scrollTop = 0;
+  const lay = document.querySelector(".layout"); if(lay) lay.classList.remove("open");
 }
 
 export async function showReview(){
@@ -974,9 +1001,8 @@ export function mapSvg(cs){
   const vx = Math.max(0, x0 - pad2), vy = Math.max(0, y0 - pad2);
   const vw = Math.min(W - vx, (x1 - x0) + pad2 * 2), vh = Math.min(H - vy, (y1 - y0) + pad2 * 2);
   const out = [];
-  const drawW = Math.round(Math.min(Math.max(vw * 1.55, 420), 1080));
-  out.push('<svg viewBox="' + vx.toFixed(0) + ' ' + vy.toFixed(0) + ' ' + vw.toFixed(0) + ' ' + vh.toFixed(0) +
-           '" width="' + drawW + '" style="max-width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">');
+  const drawW = "100%";
+  out.push('<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="max-width:100%;height:auto" xmlns="http://www.w3.org/2000/svg">');
   out.push('<defs><marker id="mArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b9b2a6"/></marker></defs>');
   spec.edges.forEach(e => {
     const a = pos[e.from], b = pos[e.to];
@@ -1011,7 +1037,12 @@ export async function renderHome(){
   const box = $("#canvas");
   document.body.classList.remove("panel", "course", "focus");
   document.body.classList.add("home");
-  document.body.classList.remove("topic");
+  document.body.classList.remove("topic", "panel");
+  const b0 = $("#qbadge"); if(b0){ b0.style.display = "none"; b0.textContent = ""; }
+  const s0 = $("#sysline"); if(s0) s0.innerHTML = "";
+  const l0 = $("#loopbar"); if(l0){ l0.style.display = "none"; l0.innerHTML = ""; }
+  const n0 = document.querySelector(".nav"); if(n0) n0.style.display = "";
+  const nav1 = document.querySelector(".nav"); if(nav1) nav1.style.display = "";
   const tb = $("#tabs"); if(tb) tb.style.display = "none";
   $("#title").textContent = "今天从哪里开始";
   $("#summary").textContent = "一个概念一张卡，卡与卡连成体系。";
