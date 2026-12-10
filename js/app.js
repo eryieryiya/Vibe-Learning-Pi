@@ -84,6 +84,7 @@ addEventListener("keydown", e=>{
 document.querySelectorAll(".rail [data-view]").forEach(b => b.onclick = () => {
   document.querySelectorAll(".rail [data-view]").forEach(x => x.classList.toggle("on", x === b));
   const v = b.dataset.view;
+  setTimeout(refreshTopStat, 400);
   if(v === "map"){
     const lay0 = document.querySelector(".layout");
     if(lay0){
@@ -128,8 +129,18 @@ if(_aside0) _aside0.style.display = "none";
 const backBtn = $("#backBtn");
 if(backBtn) backBtn.onclick = () => { S.cur = null; renderHome(); };
 
+// 顶栏右侧状态：概念数 / 到期数
+export async function refreshTopStat(){
+  try{
+    const s = await (await fetch("/api/stats")).json();
+    const el = document.getElementById("topStat");
+    if(el) el.innerHTML = "<b>" + (s.topics || 0) + "</b> 个概念 · <b>" + (s.due || 0) + "</b> 篇到期";
+  }catch(e){}
+}
+
 loadList();
 renderLoop();
 renderHome();
 syncPanels();
+refreshTopStat();
 try{ if(!localStorage.getItem("vibe-tour-done")){ localStorage.setItem("vibe-tour-done", "1"); setTimeout(tourStart, 700); } }catch(e){}
